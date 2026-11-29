@@ -5,6 +5,7 @@ import renderer from "react-test-renderer";
 import { NavigationContainer, createNavigationContainerRef } from "@react-navigation/native";
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
+import { ScreenStack } from "react-native-screens";
 
 import { readBookshelfIDsContainingBook } from "../src/BookshelfCache";
 import { keys } from "../src/Constants";
@@ -82,10 +83,16 @@ async function openGoal(tablet) {
 
 it.each([false, true])("opens a goal's book on the underlying stack (tablet=%s)", async tablet => {
 	const navigation = await openGoal(tablet);
+	const finishTransition = screen.root.findAllByType(ScreenStack)
+		.filter(stack => typeof stack.props.onFinishTransitioning === "function").at(-1).props.onFinishTransitioning;
 	const list = screen.root.findByType(FlatList);
 	const row = list.props.renderItem({ item: list.props.data[0] });
 	await renderer.act(async () => row.props.onPress());
 	expect(readBookshelfIDsContainingBook).toHaveBeenCalledWith(item._microblog.isbn, item.id);
+	// JS removes the modal before its native dismissal has finished.
+	expect(navigation.getCurrentRoute().name).toBe(tablet ? "GoalsRoot" : "Goals");
+	expect(screen.root.findAllByType("BookDetail")).toHaveLength(0);
+	await renderer.act(async () => finishTransition());
 	expect(navigation.getCurrentRoute()).toMatchObject({ name: "Details", params: {
 		id: item.id, isbn: item._microblog.isbn, title: item.title, author: "An Author",
 		author_id: 9, image: item.image, description: item.content_text, page_count: 240,
@@ -100,6 +107,8 @@ it.each([false, true])("opens a goal's book on the underlying stack (tablet=%s)"
 	} else {
 		expect(state.routes.map(route => route.name)).toEqual(["Tabs", "Details"]);
 	}
+	// The book's own transition completion must not open a second copy.
+	await renderer.act(async () => finishTransition());
 	await renderer.act(async () => navigation.goBack());
 	expect(navigation.getCurrentRoute().name).toBe(tablet ? "GoalsRoot" : "Goals");
 });

@@ -1,0 +1,60 @@
+diff --git a/lib/module/views/NativeStackView.native.js b/lib/module/views/NativeStackView.native.js
+index c342e90bffde9ad5044b6167bdde2e19be219270..29ade25e32f50ba7d01842130f343283d6c8f3bc 100644
+--- a/lib/module/views/NativeStackView.native.js
++++ b/lib/module/views/NativeStackView.native.js
+@@ -370,6 +370,7 @@ export function NativeStackView({
+   return /*#__PURE__*/_jsx(SafeAreaProviderCompat, {
+     children: /*#__PURE__*/_jsx(ScreenStack, {
+       style: styles.container,
++      onFinishTransitioning: () => navigation.emit({ type: 'stackTransitionEnd' }),
+       children: state.routes.concat(state.preloadedRoutes).map((route, index) => {
+         const descriptor = descriptors[route.key] ?? preloadedDescriptors[route.key];
+         const isFocused = state.index === index;
+diff --git a/lib/typescript/src/types.d.ts b/lib/typescript/src/types.d.ts
+index 2f1351a89f0f2e67e854dc81e392198326b71834..d9acce4ea560924f058b9a25c9b3639720346b1c 100644
+--- a/lib/typescript/src/types.d.ts
++++ b/lib/typescript/src/types.d.ts
+@@ -3,6 +3,11 @@ import type { ColorValue, ImageSourcePropType, StyleProp, TextStyle, ViewStyle }
+ import type { ScreenProps, ScreenStackHeaderConfigProps, ScrollEdgeEffect, SearchBarProps } from 'react-native-screens';
+ import type { SFSymbol } from 'sf-symbols-typescript';
+ export type NativeStackNavigationEventMap = {
++  /**
++   * Fires after the native stack finishes transitioning, including JS-driven
++   * modal dismissals whose route and screen event emitter are already removed.
++   */
++  stackTransitionEnd: { data: undefined };
+     /**
+      * Event which fires when a transition animation starts.
+      */
+diff --git a/src/types.tsx b/src/types.tsx
+index 7488b1cf20afe36b5c585fbfcd369471fdb6ab8d..aba64049beb89eb967ab4a09049c9f65f4932185 100644
+--- a/src/types.tsx
++++ b/src/types.tsx
+@@ -27,6 +27,11 @@ import type {
+ import type { SFSymbol } from 'sf-symbols-typescript';
+ 
+ export type NativeStackNavigationEventMap = {
++  /**
++   * Fires after the native stack finishes transitioning, including JS-driven
++   * modal dismissals whose route and screen event emitter are already removed.
++   */
++  stackTransitionEnd: { data: undefined };
+   /**
+    * Event which fires when a transition animation starts.
+    */
+diff --git a/src/views/NativeStackView.native.tsx b/src/views/NativeStackView.native.tsx
+index 416cd90057cea362371a4308dd9985b086c5ccaa..14fdf1c3dd6abf18bd736cf79760c6e282d63227 100644
+--- a/src/views/NativeStackView.native.tsx
++++ b/src/views/NativeStackView.native.tsx
+@@ -527,7 +527,10 @@ export function NativeStackView({
+ 
+   return (
+     <SafeAreaProviderCompat>
+-      <ScreenStack style={styles.container}>
++      <ScreenStack
++        style={styles.container}
++        onFinishTransitioning={() => navigation.emit({ type: 'stackTransitionEnd' })}
++      >
+         {state.routes.concat(state.preloadedRoutes).map((route, index) => {
+           const descriptor =
+             descriptors[route.key] ?? preloadedDescriptors[route.key];

@@ -117,8 +117,7 @@ export function EditGoalScreen({ route, navigation }) {
 			const bookshelves = savedShelves || [];
 			const finishedShelf = bookshelves.find(shelf => shelf.type === "finished");
 			const bookshelf = resolveOwningBookshelf(bookshelves, finishedShelf, bookshelfIDs);
-			Keyboard.dismiss();
-			navigation.replace("Details", {
+			const params = {
 				...book,
 				image: book.image || "",
 				description: book.description || "",
@@ -126,7 +125,21 @@ export function EditGoalScreen({ route, navigation }) {
 				current_bookshelf: bookshelf,
 				bookshelf_ids_with_book: bookshelfIDs,
 				is_search: bookshelf == null
+			};
+			const stack = navigation.getState();
+			const previousRouteKey = stack.routes[stack.index - 1]?.key;
+			// The sheet's screen is unmounted before its native dismissal finishes.
+			// Wait for the stack-level completion before starting a normal push.
+			const unsubscribe = navigation.addListener("stackTransitionEnd", () => {
+				const currentStack = navigation.getState();
+				if (currentStack.routes.some(item => item.key === route.key)) return;
+				unsubscribe();
+				if (currentStack.routes[currentStack.index]?.key === previousRouteKey) {
+					navigation.push("Details", params);
+				}
 			});
+			Keyboard.dismiss();
+			navigation.goBack();
 		} finally {
 			openingBook.current = false;
 		}
