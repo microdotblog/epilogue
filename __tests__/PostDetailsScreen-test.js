@@ -5,6 +5,7 @@ import { WebView } from "react-native-webview";
 import { BookDetailsScreen } from "../src/screens/BookDetailsScreen";
 import { PostDetailsScreen } from "../src/screens/PostDetailsScreen";
 import { extractPostContent } from "../src/utils/postPreviewHTML";
+import { booksFromJSONFeed } from "../src/BookshelfCache";
 
 const originalFetch = global.fetch;
 const post = { url: "https://example.com/post", author: "Blogger" };
@@ -16,6 +17,35 @@ afterEach(async () => {
 	await renderer.act(async () => screen?.unmount());
 	global.fetch = originalFetch;
 	jest.restoreAllMocks();
+});
+
+it.each([
+	[123, "123 pages"],
+	["123", "123 pages"],
+	[1, "1 page"],
+	[undefined, null],
+	[0, null]
+])("shows an optional page count from the book feed (%s)", async (pageCount, expected) => {
+	const book = booksFromJSONFeed({ items: [{
+		id: "book-1", title: "A Book", image: "https://example.com/book.jpg",
+		content_text: "A book description.", authors: [{ name: "An Author" }],
+		_microblog: { isbn: "9780140328721", page_count: pageCount }
+	}] })[0];
+	await renderer.act(async () => {
+		screen = renderer.create(<BookDetailsScreen navigation={navigation} route={{ params: {
+			...book, is_search: true, bookshelves: []
+		} }} />);
+	});
+	const pageLabels = screen.root.findAllByType(Text).filter(node => {
+		return /\b\d+ pages?$/.test(React.Children.toArray(node.props.children).join(""));
+	});
+	expect(pageLabels).toHaveLength(expected ? 1 : 0);
+	if (expected) {
+		expect(React.Children.toArray(pageLabels[0].props.children).join("")).toBe(expected);
+		expect(StyleSheet.flatten(pageLabels[0].props.style).fontWeight).toBe("bold");
+		const description = screen.root.findAllByType(Text).find(node => node.props.children === "A book description.");
+		expect(pageLabels[0].parent).toBe(description.parent);
+	}
 });
 
 it.each([["ios", "none"], ["android", undefined]])("loads and sanitizes the post preview on %s", async (platform, dataDetectorTypes) => {

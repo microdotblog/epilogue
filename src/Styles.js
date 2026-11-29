@@ -629,6 +629,9 @@ export const light = StyleSheet.create({
 	bookDetailsDescription: {
 		lineHeight: 20
 	},
+	bookDetailsPageCount: {
+		marginTop: 15
+	},
 	movieTitle: {
 		fontSize: 14
 	},

@@ -18,14 +18,14 @@ it("looks up the exact edition and retains the scanned ISBN", async () => {
 	global.fetch = jest.fn(async url => ({ ok: true, json: async () => url.includes("/isbn/") ? {
 		key: "/books/OL7353617M", title: "Matilda", isbn_13: ["9789999999996"],
 		authors: [{ key: "/authors/OL34184A" }], covers: [-1, 123],
-		works: [{ key: "/works/OL45804W" }], description: { value: "A story." }
+		works: [{ key: "/works/OL45804W" }], description: { value: "A story." }, number_of_pages: 240
 	} : { name: "Roald Dahl" } }));
 	const result = await Book.findByISBN("978-0-14-032872-1");
 	expect(global.fetch.mock.calls.map(call => call[0])).toEqual([
 		`https://openlibrary.org/isbn/${isbn}.json`, "https://openlibrary.org/authors/OL34184A.json"
 	]);
 	expect(result).toMatchObject({ isbn, id: "/books/OL7353617M", title: "Matilda", author: "Roald Dahl",
-		work_key: "OL45804W", cover_url: "https://covers.openlibrary.org/b/id/123-M.jpg", description: "A story." });
+		work_key: "OL45804W", cover_url: "https://covers.openlibrary.org/b/id/123-M.jpg", description: "A story.", page_count: 240 });
 });
 
 it("can return a book without author or cover metadata", async () => {

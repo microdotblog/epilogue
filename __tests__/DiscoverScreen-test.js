@@ -60,7 +60,7 @@ async function layout(width) {
 
 it("opens scanned books in native details without adding them to a shelf", async () => {
 	const { navigation } = await openDiscover(false);
-	const scan = { id: "/books/OL7353617M", isbn: "9780140328721", title: "Matilda", author: "Roald Dahl", image: "https://example.com/cover.jpg", is_search: true };
+	const scan = { id: "/books/OL7353617M", isbn: "9780140328721", title: "Matilda", author: "Roald Dahl", image: "https://example.com/cover.jpg", page_count: 240, is_search: true };
 	await renderer.act(async () => screen.root.findByType(BookSearchField).props.onBook(scan));
 	expect(navigation.navigate).toHaveBeenCalledWith("Details", expect.objectContaining(scan));
 	expect(global.fetch.mock.calls).toHaveLength(1); // Only the initial Discover feed.
@@ -157,7 +157,7 @@ it("opens a post preview only for recently blogged books", async () => {
 	const bestseller = {
 		id: "9780593726259", title: "Hollow Bones", content_text: "A book description from the NYT feed.",
 		image: "https://example.com/nyt.jpg", authors: [{ name: "Jodi Picoult" }],
-		_microblog: { isbn: "9780593726259", book_title: "Hollow Bones", book_author: "Jodi Picoult", cover_url: "https://example.com/nyt.jpg" }
+		_microblog: { isbn: "9780593726259", book_title: "Hollow Bones", book_author: "Jodi Picoult", cover_url: "https://example.com/nyt.jpg", page_count: 384 }
 	};
 	const currentShelf = { id: "A", title: "Currently reading" };
 	const otherShelf = { id: "B", title: "Want to read" };
@@ -169,7 +169,7 @@ it("opens a post preview only for recently blogged books", async () => {
 	expect(readBookshelfIDsContainingBook).toHaveBeenCalledWith(bestseller._microblog.isbn, bestseller.id);
 	expect(navigation.navigate).toHaveBeenCalledWith("Details", expect.objectContaining({
 		id: bestseller.id, isbn: bestseller._microblog.isbn, title: "Hollow Bones", author: "Jodi Picoult",
-		image: bestseller.image, description: bestseller.content_text, is_search: true,
+		image: bestseller.image, description: bestseller.content_text, page_count: 384, is_search: true,
 		bookshelves: [currentShelf, otherShelf], current_bookshelf: currentShelf, bookshelf_ids_with_book: ["B"]
 	}));
 	expect(navigation.navigate).toHaveBeenCalledTimes(1);

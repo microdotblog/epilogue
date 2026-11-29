@@ -27,7 +27,9 @@ export function BookDetailsScreen({ route, navigation, post = route.params?.post
 	const [ notes, setNotes] = useState([])
 	const [ hasSecretKey, setHasSecretKey ] = useState(false)	
 	const [ coverSize, setCoverSize ] = useState(null)
-	const { id, isbn, title, image, author, author_id, description, date, background_color, background_url, bookshelves, current_bookshelf, is_search, bookshelf_ids_with_book } = route.params;
+	const { id, isbn, title, image, author, author_id, description, page_count, date, background_color, background_url, bookshelves, current_bookshelf, is_search, bookshelf_ids_with_book } = route.params;
+	const pageCount = Number(page_count);
+	const hasPageCount = Number.isInteger(pageCount) && pageCount > 0;
 	const authorBooksMenuTitle = author;
 	const canShowAuthorBooks = (author_id != null) && (String(author_id).length > 0);
 	const initial_bookshelf_ids_with_book = bookshelf_ids_with_book || ((!is_search && current_bookshelf?.id != null) ? [current_bookshelf.id] : []);
@@ -567,11 +569,16 @@ export function BookDetailsScreen({ route, navigation, post = route.params?.post
 				}
 				</View>
 				<View style={
-					description.length > 0 ?
+					description.length > 0 || hasPageCount ?
 					(styles.bookDetailsMore) :
 					styles.bookDetailsNoDescription
 					}>
-					<Text style={styles.bookDetailsDescription}>{description}</Text>
+					{description.length > 0 && <Text style={styles.bookDetailsDescription}>{description}</Text>}
+					{hasPageCount && (
+						<Text style={[styles.bookDetailsNotesTitle, description.length > 0 && styles.bookDetailsPageCount]}>
+							{pageCount.toLocaleString()} {pageCount === 1 ? "page" : "pages"}
+						</Text>
+					)}
 				</View>
 				{ hasSecretKey ? (
 					<View style={styles.bookDetailsNotesSection}>

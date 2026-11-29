@@ -31,6 +31,7 @@ export function booksFromJSONFeed(data, bookshelf = null) {
 			author: author_name,
 			author_id: metadata.author_id,
 			description: item.content_text,
+			page_count: metadata.page_count ?? item.page_count,
 			date: item.date_published,
 			background_color: metadata.background_color,
 			background_url: metadata.background_url,

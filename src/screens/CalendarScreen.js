@@ -68,6 +68,7 @@ export function CalendarScreen({ navigation, pageLoading = false, listRef }) {
 			image: book.coverURL,
 			author: book.author,
 			description: book.description,
+			page_count: book.pageCount,
 			// The calendar API provides an account-local date, not a timestamp. Keep that day local in the date picker.
 			date: `${book.date}T00:00:00`,
 			background_color: book.backgroundColor,

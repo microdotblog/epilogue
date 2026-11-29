@@ -57,7 +57,7 @@ it.each([
 	await renderer.act(async () => bookButton.props.onPress());
 	expect(readBookshelfIDsContainingBook).toHaveBeenCalledWith("1234567890123", 42);
 	expect(navigation.navigate).toHaveBeenCalledWith("Details", expect.objectContaining({
-		id: 42, title: "A Book", date: "2026-09-13T00:00:00",
+		id: 42, title: "A Book", date: "2026-09-13T00:00:00", page_count: 640,
 		current_bookshelf: { id: "7", title: "Finished reading", type: "finished" }, post
 	}));
 	await renderer.act(async () => screen.unmount());

@@ -257,6 +257,7 @@ export function DiscoverScreen({ navigation }) {
 						author: item.author,
 						author_id: item.author_id,
 						description: item.description,
+						page_count: item.page_count,
 						background_color: item.background_color,
 						background_url: item.background_url,
 						bookshelves: bookshelves || [],
@@ -329,6 +330,7 @@ export function DiscoverScreen({ navigation }) {
 					author: b.author,
 					author_id: b.author_id,
 					description: b.description,
+					page_count: b.page_count,
 					background_color: b.background_color,
 					background_url: b.background_url,
 					is_search: true
@@ -415,6 +417,7 @@ export function DiscoverScreen({ navigation }) {
 				author_id: metadata.author_id,
 				image: metadata.cover_url || "",
 				description: metadata.description || "",
+				page_count: metadata.page_count,
 				background_color: metadata.background_color,
 				background_url: metadata.background_url,
 				is_search: true

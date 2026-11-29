@@ -127,7 +127,7 @@ it("opens scanned books and pre-fills manual entry from Bookshelves", async () =
 	const { navigation } = navigationHarness();
 	let screen;
 	await renderer.act(async () => { screen = createHomeScreen(navigation); });
-	const scan = { id: "/books/OL7353617M", isbn: "9780140328721", title: "Matilda", image: "https://example.com/cover.jpg", is_search: true };
+	const scan = { id: "/books/OL7353617M", isbn: "9780140328721", title: "Matilda", image: "https://example.com/cover.jpg", page_count: 240, is_search: true };
 	await renderer.act(async () => {
 		screen.root.findByType(BookSearchField).props.onBook(scan);
 		await flushAsyncWork();

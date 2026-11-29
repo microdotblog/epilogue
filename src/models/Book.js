@@ -46,6 +46,7 @@ export class Book {
 		book.id = edition.key || isbn;
 		book.work_key = (edition.works?.[0]?.key || "").replace("/works/", "");
 		book.description = typeof edition.description === "string" ? edition.description : edition.description?.value || "";
+		book.page_count = edition.number_of_pages;
 		return book;
 	}
 
@@ -191,6 +192,7 @@ export class Book {
 						let b = new Book(best_isbn, book_item.volumeInfo.title, author_name, cover_url);
 						b.id = book_item.id;
 						b.description = description;
+						b.page_count = book_item.volumeInfo.pageCount;
 						results.push(b);
 					}
 				}
@@ -243,6 +245,7 @@ export class Book {
 							let b = new Book(best_isbn, book_item.title, author_name, cover_url);
 							b.id = (book_item.id != undefined) ? book_item.id : best_isbn;
 							b.description = description;
+							b.page_count = metadata.page_count ?? book_item.page_count;
 							b.background_color = metadata.background_color;
 							b.background_url = metadata.background_url;
 							b.author_id = metadata.author_id;

@@ -111,6 +111,7 @@ export function AuthorBooksScreen({ route, navigation }) {
 			author: item.author || author,
 			author_id: item.author_id || author_id,
 			description: item.description || "",
+			page_count: item.page_count,
 			date: item.date,
 			background_color: item.background_color,
 			background_url: item.background_url,
