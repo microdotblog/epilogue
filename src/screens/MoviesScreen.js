@@ -111,6 +111,8 @@ export function MoviesScreen({ navigation }) {
 						director: metadata.director,
 						seasonsCount: metadata.seasons_count,
 						tmdbId: metadata.tmdb_id,
+						tmdbURL: metadata.tmdb_url,
+						letterboxdURL: metadata.letterboxd_url,
 						postText: metadata.post_text,
 						overview: metadata.overview || item.content_text,
 						isDiscover: true
@@ -157,6 +159,8 @@ export function MoviesScreen({ navigation }) {
 						director: metadata.director,
 						seasonsCount: metadata.seasons_count,
 						tmdbId: metadata.tmdb_id,
+						tmdbURL: metadata.tmdb_url,
+						letterboxdURL: metadata.letterboxd_url,
 						postText: metadata.post_text,
 						overview: metadata.overview,
 						isDiscover: false

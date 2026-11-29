@@ -6,6 +6,8 @@ import { BookDetailsScreen } from "../src/screens/BookDetailsScreen";
 import { PostDetailsScreen } from "../src/screens/PostDetailsScreen";
 import { extractPostContent } from "../src/utils/postPreviewHTML";
 import { booksFromJSONFeed } from "../src/BookshelfCache";
+import epilogueStorage from "../src/Storage";
+import { keys } from "../src/Constants";
 
 const originalFetch = global.fetch;
 const post = { url: "https://example.com/post", author: "Blogger" };
@@ -17,6 +19,53 @@ afterEach(async () => {
 	await renderer.act(async () => screen?.unmount());
 	global.fetch = originalFetch;
 	jest.restoreAllMocks();
+});
+
+it.each([
+	[{ postText: "Finished watching: [A Movie](https://example.com/film) 🎬" }, "Finished watching: [A Movie](https://example.com/film) 🎬"],
+	[{ tmdbURL: "https://www.themoviedb.org/movie/42", letterboxdURL: "https://letterboxd.com/film/a-movie/" }, "Watched: [A Movie](https://www.themoviedb.org/movie/42) 🍿"],
+	[{ letterboxdURL: "https://letterboxd.com/film/a-movie/" }, "Watched: [A Movie](https://letterboxd.com/film/a-movie/) 🍿"],
+	[{}, "Watched: A Movie 🍿"]
+])("prefills a new movie post from its metadata (%j)", async (metadata, expected) => {
+	global.fetch = jest.fn(async () => ({ ok: true, text: async () => "<p>A review.</p>" }));
+	await epilogueStorage.set(keys.currentTitle, "Old title");
+	await epilogueStorage.set(keys.currentText, "Old draft");
+	await epilogueStorage.set(keys.currentTextExtra, "Old extra text");
+	await epilogueStorage.set(keys.currentPostURL, "https://example.com/old-post");
+	const composerNavigation = { ...navigation, setOptions: jest.fn(), navigate: jest.fn() };
+	await renderer.act(async () => {
+		screen = renderer.create(<PostDetailsScreen navigation={composerNavigation} route={{ params: {
+			post, movie: { ...movie, ...metadata }
+		} }} />);
+	});
+	const button = composerNavigation.setOptions.mock.calls.at(-1)[0].headerRight();
+	await renderer.act(async () => button.props.onPress());
+	expect(await epilogueStorage.get(keys.currentText)).toBe(expected);
+	expect(await epilogueStorage.get(keys.currentTitle)).toBeFalsy();
+	expect(await epilogueStorage.get(keys.currentTextExtra)).toBeFalsy();
+	expect(await epilogueStorage.get(keys.currentPostURL)).toBeNull();
+	expect(composerNavigation.navigate).toHaveBeenCalledWith("Post", { books: [] });
+});
+
+it("saves the movie draft before opening the editor", async () => {
+	global.fetch = jest.fn(async () => ({ ok: true, text: async () => "<p>A review.</p>" }));
+	let finishSaving;
+	const save = epilogueStorage.set.bind(epilogueStorage);
+	jest.spyOn(epilogueStorage, "set").mockImplementation((key, value) => key === keys.currentText
+		? new Promise(resolve => { finishSaving = async () => { await save(key, value); resolve(); }; })
+		: save(key, value));
+	const composerNavigation = { ...navigation, setOptions: jest.fn(), navigate: jest.fn() };
+	await renderer.act(async () => {
+		screen = renderer.create(<PostDetailsScreen navigation={composerNavigation} route={{ params: {
+			post, movie: { ...movie, postText: "Watched: A Movie 🍿" }
+		} }} />);
+	});
+	const button = composerNavigation.setOptions.mock.calls.at(-1)[0].headerRight();
+	let opening;
+	await renderer.act(async () => { opening = button.props.onPress(); });
+	expect(composerNavigation.navigate).not.toHaveBeenCalled();
+	await renderer.act(async () => { await finishSaving(); await opening; });
+	expect(composerNavigation.navigate).toHaveBeenCalledWith("Post", { books: [] });
 });
 
 it.each([

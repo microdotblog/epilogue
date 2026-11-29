@@ -13,26 +13,32 @@ export function MovieDetailsScreen({ navigation, route, postPreview }) {
 	const movie = route.params?.movie;
 
 	React.useEffect(() => {
-		// const title = movie?.title || "Movie";
-		// navigation.setOptions({ title: title });
-		setupPostButton(movie?.postText);
+		let text = movie?.postText;
+		if (!text?.trim() && movie?.title) {
+			const url = movie.tmdbURL || movie.letterboxdURL;
+			const title = url ? `[${movie.title}](${url})` : movie.title;
+			text = `Watched: ${title} 🍿`;
+		}
+		setupPostButton(text);
 	}, [navigation, movie, styles, is_dark]);
 
 	function setupPostButton(text) {
 		navigation.setOptions({
 			headerRight: () => (
-				<Pressable onPress={() => { startPost(text); }} hitSlop={10}>
+				<Pressable onPress={() => startPost(text)} hitSlop={10}>
 					<Icon name="publish" color={is_dark ? "#FFFFFF" : "#000000"} size={18} style={styles.navbarNewIcon} accessibilityLabel="new post" />
 				</Pressable>
 			)
 		});
 	}
 
-	function startPost(text) {
-		epilogueStorage.set(keys.currentTitle, "");
-		epilogueStorage.set(keys.currentText, text || "");
-		epilogueStorage.set(keys.currentTextExtra, "");
-		epilogueStorage.remove(keys.currentPostURL);
+	async function startPost(text) {
+		await Promise.all([
+			epilogueStorage.set(keys.currentTitle, ""),
+			epilogueStorage.set(keys.currentText, text || ""),
+			epilogueStorage.set(keys.currentTextExtra, ""),
+			epilogueStorage.remove(keys.currentPostURL)
+		]);
 		navigation.navigate("Post", { books: [] });
 	}
 
