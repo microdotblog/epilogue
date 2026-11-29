@@ -5,6 +5,7 @@ import { keys } from "../Constants";
 import { useEpilogueStyle } from '../hooks/useEpilogueStyle';
 import epilogueStorage from "../Storage";
 import { Icon } from "../Icon";
+import { booksFromJSONFeed, readBookshelfIDsContainingBook, resolveOwningBookshelf } from "../BookshelfCache";
 
 export function EditGoalScreen({ route, navigation }) {
 	const styles = useEpilogueStyle();
@@ -12,6 +13,7 @@ export function EditGoalScreen({ route, navigation }) {
 	const [ goalValue, setGoalValue ] = useState();
 	const [ books, setBooks ] = useState();
 	const inputRef = useRef();
+	const openingBook = useRef(false);
 	const { id, name, year } = route.params;
 
 	React.useEffect(() => {
@@ -35,20 +37,7 @@ export function EditGoalScreen({ route, navigation }) {
 			};
 						
 			fetch("https://micro.blog/books/goals/" + id, options).then(response => response.json()).then(data => {
-				var new_items = [];
-				for (let item of data.items) {
-					var author_name = "";
-					if (item.authors.length > 0) {
-						author_name = item.authors[0].name;
-					}
-					new_items.push({
-						id: item.id,
-						isbn: item._microblog.isbn,
-						title: item.title,
-						image: item.image,
-						author: author_name,
-					});
-				}
+				const new_items = booksFromJSONFeed(data);
 				
 				setBooks(new_items);
 				setupBookParams(new_items);
@@ -116,6 +105,33 @@ export function EditGoalScreen({ route, navigation }) {
 		inputRef.current.value = text;
 	}
 
+	async function onSelectBook(book) {
+		if (openingBook.current) return;
+		openingBook.current = true;
+		try {
+			const [savedShelves, bookshelfIDs] = await Promise.all([
+				epilogueStorage.get(keys.allBookshelves),
+				readBookshelfIDsContainingBook(book.isbn, book.id)
+			]);
+			if (!navigation.isFocused()) return;
+			const bookshelves = savedShelves || [];
+			const finishedShelf = bookshelves.find(shelf => shelf.type === "finished");
+			const bookshelf = resolveOwningBookshelf(bookshelves, finishedShelf, bookshelfIDs);
+			Keyboard.dismiss();
+			navigation.replace("Details", {
+				...book,
+				image: book.image || "",
+				description: book.description || "",
+				bookshelves,
+				current_bookshelf: bookshelf,
+				bookshelf_ids_with_book: bookshelfIDs,
+				is_search: bookshelf == null
+			});
+		} finally {
+			openingBook.current = false;
+		}
+	}
+
 	return (
 		<View style={styles.container}>
 			<Text style={styles.editGoalTitle}>Set a new reading goal for {year}.</Text>
@@ -133,14 +149,15 @@ export function EditGoalScreen({ route, navigation }) {
 
 			<FlatList
 				data = {books}
+				keyboardShouldPersistTaps="handled"
 				renderItem = { ({item}) => 
-					<View style={styles.item}>
+					<Pressable style={styles.item} onPress={() => onSelectBook(item)} accessibilityRole="button" accessibilityLabel={item.title + " by " + item.author}>
 						<Image style={styles.bookCover} source={{ uri: item.image.replace("http://", "https://") }} />
 						<View style={styles.bookItem}>
 							<Text style={styles.bookTitle} ellipsizeMode="tail" numberOfLines={2}>{item.title}</Text>
 							<Text style={styles.bookAuthor}>{item.author}</Text>
 						</View>
-					</View>
+					</Pressable>
 				}
 				keyExtractor = { item => item.id }
 				style = {styles.editGoalBooks}
