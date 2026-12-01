@@ -95,8 +95,8 @@ export function UserProfileScreen({ navigation, route }) {
 	}, [navigation, profile, saving, styles, username]);
 
 	return (
-		<View style={styles.container}>
-			<ScrollView style={layout.profile} contentContainerStyle={layout.content}>
+		<ScrollView style={styles.container} contentContainerStyle={layout.scrollContent} contentInsetAdjustmentBehavior="automatic">
+			<View style={layout.content}>
 				<Image style={layout.avatar} source={{ uri: profile?.avatar || webURL(avatar) || "https://micro.blog/images/blank_avatar.png" }} />
 				<Text accessibilityRole="header" style={[layout.name, { color }]}>{profile?.name || name || `@${username}`}</Text>
 				{profile === undefined && <ActivityIndicator color={color} accessibilityLabel="Loading profile" />}
@@ -107,14 +107,14 @@ export function UserProfileScreen({ navigation, route }) {
 					</>
 				)}
 				{profile?.bio ? <Text style={[layout.bio, { color }]}>{profile.bio}</Text> : null}
-			</ScrollView>
+			</View>
 			{profile?.timelineToken && <ProfileTimeline username={username} token={profile.timelineToken} dark={dark} />}
-		</View>
+		</ScrollView>
 	);
 }
 
 const layout = StyleSheet.create({
-	profile: { flexGrow: 0, maxHeight: "55%" },
+	scrollContent: { flexGrow: 1 },
 	content: { width: "100%", maxWidth: 560, alignSelf: "center", alignItems: "center", padding: 24, gap: 16 },
 	avatar: { width: 88, height: 88, borderRadius: 44 },
 	name: { fontSize: 22, fontWeight: "600", textAlign: "center" },

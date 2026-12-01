@@ -5,6 +5,7 @@ import { defaultTreeAdapter, parse, parseFragment, serialize } from "parse5";
 
 const baseURL = "https://micro.blog/";
 const interactiveElements = new Set(["script", "iframe", "object", "embed", "form", "button", "input", "meta", "base"]);
+const linkAttributes = new Set(["href", "target", "role", "tabindex"]);
 
 function readOnlyTimeline(html, background) {
 	const document = parse(html);
@@ -21,8 +22,9 @@ function readOnlyTimeline(html, background) {
 	);
 
 	function disableActions(node) {
-		if (node.tagName === "a" || node.tagName === "area") {
-			node.attrs = node.attrs.filter(attr => !["href", "target", "role", "tabindex"].includes(attr.name));
+		if (node.attrs) {
+			const isLink = node.tagName === "a" || node.tagName === "area";
+			node.attrs = node.attrs.filter(attr => !attr.name.startsWith("on") && !(isLink && linkAttributes.has(attr.name)));
 		}
 		if (node.childNodes) {
 			node.childNodes = node.childNodes.filter(child => !interactiveElements.has(child.tagName));
@@ -30,15 +32,28 @@ function readOnlyTimeline(html, background) {
 		}
 	}
 	disableActions(timeline);
+	// Only this local script runs. It keeps the native scroll view sized to the posts.
 	const decoration = parseFragment(`
 		<meta charset="utf-8">
 		<meta name="viewport" content="width=device-width, initial-scale=1">
 		<meta name="referrer" content="no-referrer">
+		<meta http-equiv="Content-Security-Policy" content="script-src 'nonce-timeline-size'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
 		<style>
-			html, body { background-color: ${background}; }
+			html, body { background-color: ${background}; margin: 0; overflow: hidden; }
+			body > .container { display: flow-root; }
 			html body a { color: inherit !important; text-decoration: none !important; }
 			.post_actions, .post_conversation, .post_star { display: none !important; }
 		</style>
+		<script nonce="timeline-size">
+			window.addEventListener("load", () => {
+				const timeline = document.querySelector("body > .container");
+				const measure = () => window.ReactNativeWebView?.postMessage(
+					String(Math.ceil(timeline.getBoundingClientRect().height))
+				);
+				measure();
+				if (window.ResizeObserver) new ResizeObserver(measure).observe(timeline);
+			}, { once: true });
+		</script>
 	`);
 	for (const node of [...decoration.childNodes]) defaultTreeAdapter.appendChild(head, node);
 	return serialize(document);
@@ -51,11 +66,13 @@ export function ProfileTimeline({ username, token, dark }) {
 	// Use the explicit posts route so usernames such as "timeline" don't collide with other hybrid views.
 	const url = `${baseURL}hybrid/posts/${encodeURIComponent(username)}?theme=${dark ? "dark" : "light"}&fontsize=${Math.round(17 * fontScale)}&count=10`;
 	const [source, setSource] = useState(undefined);
+	const [height, setHeight] = useState(null);
 	const [loadAttempt, setLoadAttempt] = useState(0);
 
 	useEffect(() => {
 		const controller = new AbortController();
 		setSource(undefined);
+		setHeight(null);
 		async function loadTimeline() {
 			try {
 				const response = await fetch(url, {
@@ -74,29 +91,40 @@ export function ProfileTimeline({ username, token, dark }) {
 		return () => controller.abort();
 	}, [url, token, backgroundColor, loadAttempt]);
 
+	function onTimelineSize(event) {
+		const measuredHeight = Number(event.nativeEvent.data);
+		if (Number.isFinite(measuredHeight) && measuredHeight >= 0) setHeight(Math.max(1, measuredHeight));
+	}
+
 	const loadingIndicator = <ActivityIndicator style={styles.status} color={color} accessibilityLabel="Loading recent posts" />;
 
 	return (
 		<View style={[styles.timeline, { backgroundColor, borderTopColor: dark ? "#394150" : "#DEDEDE" }]}>
 			{source ? (
-				<WebView
-					accessibilityLabel="Recent posts"
-					source={source}
-					style={{ backgroundColor }}
-					startInLoadingState
-					renderLoading={() => (
+				<View>
+					<WebView
+						accessibilityLabel="Recent posts"
+						source={source}
+						containerStyle={{ flex: 0, height: height ?? 72 }}
+						style={{ backgroundColor }}
+						originWhitelist={["*"]}
+						onShouldStartLoadWithRequest={({ url: target }) => target === baseURL || target === "about:blank"}
+						onError={() => setSource(null)}
+						onMessage={onTimelineSize}
+						scrollEnabled={false}
+						automaticallyAdjustContentInsets={false}
+						allowFileAccess={false}
+						domStorageEnabled={false}
+						thirdPartyCookiesEnabled={false}
+						allowsLinkPreview={false}
+						setSupportMultipleWindows={false}
+						dataDetectorTypes={Platform.OS === "ios" ? "none" : undefined}
+						textZoom={100}
+					/>
+					{height === null && (
 						<View style={[StyleSheet.absoluteFill, { backgroundColor }]}>{loadingIndicator}</View>
 					)}
-					originWhitelist={["*"]}
-					onShouldStartLoadWithRequest={({ url: target }) => target === baseURL || target === "about:blank"}
-					onError={() => setSource(null)}
-					javaScriptEnabled={false}
-					allowFileAccess={false}
-					allowsLinkPreview={false}
-					setSupportMultipleWindows={false}
-					dataDetectorTypes={Platform.OS === "ios" ? "none" : undefined}
-					textZoom={100}
-				/>
+				</View>
 			) : source === null ? (
 				<View style={styles.status}>
 					<Text style={{ color }}>Couldn’t load recent posts.</Text>
@@ -108,6 +136,6 @@ export function ProfileTimeline({ username, token, dark }) {
 }
 
 const styles = StyleSheet.create({
-	timeline: { flex: 1, width: "100%", maxWidth: 640, alignSelf: "center", borderTopWidth: StyleSheet.hairlineWidth },
+	timeline: { flexGrow: 1, width: "100%", maxWidth: 640, alignSelf: "center", borderTopWidth: StyleSheet.hairlineWidth },
 	status: { alignItems: "center", padding: 24 }
 });

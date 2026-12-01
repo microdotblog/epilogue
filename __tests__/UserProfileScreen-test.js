@@ -1,5 +1,5 @@
 import React from "react";
-import { Alert, Image, Text } from "react-native";
+import { Alert, Image, ScrollView, Text } from "react-native";
 import renderer from "react-test-renderer";
 import { WebView } from "react-native-webview";
 import { UserProfileScreen } from "../src/screens/UserProfileScreen";
@@ -14,7 +14,8 @@ const hybridHTML = `<!DOCTYPE html><html class="hybrid"><head>
 	<script src="/js/hybrid.js"></script>
 </head><body><div class="container"><div class="post">
 	<p>Read <a href="https://example.com/book" target="_blank"><em>A Book</em></a>.</p>
-	<img src="https://example.com/cover.jpg"><iframe src="https://example.com/embed"></iframe>
+	<script src="https://example.com/actions.js"></script>
+	<img src="https://example.com/cover.jpg" onload="openPost()"><iframe src="https://example.com/embed"></iframe>
 	<a class="post_conversation" href="microblog://open/42">Conversation</a>
 </div></div></body></html>`;
 let screen;
@@ -86,15 +87,32 @@ it("shows authenticated Hybrid posts with plain, inactive links", async () => {
 		expect.stringMatching(/^https:\/\/micro\.blog\/hybrid\/posts\/reader%40example\.social\?theme=(light|dark)&fontsize=\d+&count=10$/),
 		expect.objectContaining({ headers: { Authorization: "Bearer test-token" } })
 	);
-	const { source, javaScriptEnabled, onShouldStartLoadWithRequest } = screen.root.findByType(WebView).props;
+	const { source, onShouldStartLoadWithRequest } = screen.root.findByType(WebView).props;
 	expect(source.baseUrl).toBe("https://micro.blog/");
 	expect(source.html).toContain('href="/css/hybrid.css"');
 	expect(source.html).toContain('src="https://example.com/cover.jpg"');
 	expect(source.html).toContain("Read <a><em>A Book</em></a>.");
 	expect(source.html).toContain("color: inherit !important; text-decoration: none !important;");
-	expect(source.html).not.toMatch(/<script|<iframe|href="https:\/\/example\.com\/book|microblog:\/\/open/);
-	expect(javaScriptEnabled).toBe(false);
+	expect(source.html).not.toMatch(/hybrid\.js|actions\.js|onload=|<iframe|href="https:\/\/example\.com\/book|microblog:\/\/open/);
+	expect(source.html.match(/<script\b/g)).toHaveLength(1);
+	expect(source.html).toContain("script-src 'nonce-timeline-size'");
 	expect(onShouldStartLoadWithRequest({ url: source.baseUrl })).toBe(true);
 	expect(onShouldStartLoadWithRequest({ url: "https://example.com/book" })).toBe(false);
 	expect(onShouldStartLoadWithRequest({ url: "microblog://open/42" })).toBe(false);
+});
+
+it("sizes the timeline inside the same scroll view as the profile header", async () => {
+	await openProfile();
+	const page = screen.root.findByType(ScrollView);
+	expect(page.findByType(Image).props.source.uri).toBe(avatar);
+	const timeline = page.findByType(WebView);
+	expect(timeline.props.scrollEnabled).toBe(false);
+	expect(page.findAllByProps({ accessibilityLabel: "Loading recent posts" }).length).toBeGreaterThan(0);
+
+	await renderer.act(async () => timeline.props.onMessage({ nativeEvent: { data: "845" } }));
+	expect(timeline.props.containerStyle.height).toBe(845);
+	expect(page.findAllByProps({ accessibilityLabel: "Loading recent posts" })).toHaveLength(0);
+
+	await renderer.act(async () => timeline.props.onMessage({ nativeEvent: { data: "1030" } }));
+	expect(timeline.props.containerStyle.height).toBe(1030);
 });
