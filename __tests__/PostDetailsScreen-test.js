@@ -171,6 +171,26 @@ it("shows the Letterboxd SVG rating as text when there is no recognized post bod
 	expect(extractPostContent(html)).toMatch(/^<div><span>\s*★★★\s*<\/span><\/div>$/);
 });
 
+it.each(["Calendar book", "Discover book", "Movie"])("%s opens the author's profile even if the preview is unavailable", async source => {
+	global.fetch = jest.fn(async () => ({ ok: false }));
+	const postNavigation = { ...navigation, navigate: jest.fn() };
+	const authorPost = { ...post, username: "@blogger", avatar: "https://example.com/avatar.jpg" };
+	const book = { isbn: "9780140328721", title: "A Book", author: "An Author",
+		image: "https://example.com/book.jpg", description: "", is_search: true, bookshelves: [] };
+	await renderer.act(async () => {
+		screen = renderer.create(source === "Calendar book"
+			? <BookDetailsScreen navigation={postNavigation} route={{ params: { ...book, post: authorPost } }} />
+			: <PostDetailsScreen navigation={postNavigation} route={{ params: {
+				post: authorPost, ...(source === "Discover book" ? { book } : { movie })
+			} }} />);
+	});
+	const avatar = screen.root.findAllByProps({ accessibilityLabel: "View @blogger’s profile" })[0];
+	await renderer.act(async () => avatar.props.onPress());
+	expect(postNavigation.navigate).toHaveBeenCalledWith("UserProfile", {
+		username: "blogger", name: "Blogger", avatar: authorPost.avatar
+	});
+});
+
 it.each(["Details", "PostDetails"])("%s keeps the original link when a page has no recognized post content", async screenName => {
 	global.fetch = jest.fn(async () => ({ ok: true, text: async () => "<p>A theme without microformats.</p>" }));
 	const openURL = jest.spyOn(Linking, "openURL").mockResolvedValue();

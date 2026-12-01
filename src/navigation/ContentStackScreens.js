@@ -6,6 +6,7 @@ import { OpenEditionsScreen } from "../screens/OpenEditionsScreen";
 import { OpenDetailsScreen } from "../screens/OpenDetailsScreen";
 import { MovieDetailsScreen } from "../screens/MovieDetailsScreen";
 import { PostDetailsScreen } from "../screens/PostDetailsScreen";
+import { UserProfileScreen } from "../screens/UserProfileScreen";
 import { TVSeasonsScreen } from "../screens/TVSeasonsScreen";
 import { TVEpisodesScreen } from "../screens/TVEpisodesScreen";
 import { TVEpisodeDetailsScreen } from "../screens/TVEpisodeDetailsScreen";
@@ -64,6 +65,14 @@ export function contentStackScreens(Stack, styles, is_dark) {
           name="PostDetails"
           component={PostDetailsScreen}
           options={mediaDetailsOptions}
+        />
+        <Stack.Screen
+          name="UserProfile"
+          component={UserProfileScreen}
+          options={({ route }) => ({
+            title: `@${route.params.username}`,
+            headerBackButtonDisplayMode: "minimal",
+          })}
         />
         <Stack.Screen
           name="Editions"

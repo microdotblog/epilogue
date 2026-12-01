@@ -9,12 +9,14 @@ const avatarPlaceholder = "https://micro.blog/images/blank_avatar.png";
 const panePadding = 20;
 const spinnerHeight = 48;
 
-export function PostPreview({ post }) {
+export function PostPreview({ post, navigation }) {
 	const detailStyles = useEpilogueStyle();
 	const dark = useColorScheme() === "dark";
 	const { fontScale } = useWindowDimensions();
 	const url = webURL(post.url);
 	const hostname = url ? new URL(url).hostname : "";
+	const username = typeof post.username === "string" ? post.username.trim().replace(/^@+/, "") : "";
+	const avatar = webURL(post.avatar);
 	const [preview, setPreview] = useState(undefined);
 	const [webViewHeight, setWebViewHeight] = useState(null);
 	const [paneHeight] = useState(() => new Animated.Value(spinnerHeight + panePadding * 2));
@@ -106,6 +108,8 @@ export function PostPreview({ post }) {
 	}
 
 	if (!url) return null;
+	const avatarImage = <Image style={styles.avatar} source={{ uri: avatar || avatarPlaceholder }}
+		accessible={!username && Boolean(post.author)} accessibilityLabel={username ? undefined : post.author} />;
 	return (
 		<Animated.View style={[styles.pane, { height: paneHeight, backgroundColor }]}>
 			{loading && (
@@ -119,8 +123,16 @@ export function PostPreview({ post }) {
 				importantForAccessibility={loading ? "no-hide-descendants" : "auto"}
 			>
 				<View style={styles.row}>
-					<Image style={styles.avatar} source={{ uri: webURL(post.avatar) || avatarPlaceholder }}
-						accessible={Boolean(post.author)} accessibilityLabel={post.author} />
+					{username ? (
+						<Pressable
+							accessibilityRole="button"
+							accessibilityLabel={`View @${username}’s profile`}
+							onPress={() => navigation.navigate("UserProfile", { username, name: post.author, avatar })}
+							style={({ pressed }) => pressed && styles.avatarPressed}
+						>
+							{avatarImage}
+						</Pressable>
+					) : avatarImage}
 					<View style={styles.body}>
 						{source ? (
 							<WebView
@@ -168,6 +180,7 @@ const styles = StyleSheet.create({
 	hiddenContent: { opacity: 0 },
 	row: { paddingTop: 5, paddingHorizontal: 20, flexDirection: "row", gap: 16, alignItems: "flex-start" },
 	avatar: { width: 48, height: 48, borderRadius: 24 },
+	avatarPressed: { opacity: 0.65 },
 	body: { flex: 1, minWidth: 0, minHeight: 48, justifyContent: "center" },
 	spinner: { alignSelf: "center", height: spinnerHeight, marginTop: panePadding },
 	unavailable: { fontSize: 16 },

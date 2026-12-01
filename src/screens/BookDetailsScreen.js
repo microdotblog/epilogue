@@ -485,7 +485,7 @@ export function BookDetailsScreen({ route, navigation, post = route.params?.post
 
 	return (
 		<ScrollView style={styles.bookDetailsScroll}>
-			{post && <PostPreview key={post.url} post={post} />}
+			{post && <PostPreview key={post.url} post={post} navigation={navigation} />}
 			<View style={[styles.container, styles.bookDetailsContainer]}>
 				<ContextMenu
 						onPress={({nativeEvent}) => {

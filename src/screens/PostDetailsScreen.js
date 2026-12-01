@@ -8,6 +8,6 @@ export function PostDetailsScreen({ navigation, route }) {
 	return book ? (
 		<BookDetailsScreen navigation={navigation} route={{ ...route, params: book }} post={post} />
 	) : (
-		<MovieDetailsScreen navigation={navigation} route={route} postPreview={<PostPreview key={post.url} post={post} />} />
+		<MovieDetailsScreen navigation={navigation} route={route} postPreview={<PostPreview key={post.url} post={post} navigation={navigation} />} />
 	);
 }
