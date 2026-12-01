@@ -1,8 +1,11 @@
 import { DOMParser } from "@xmldom/xmldom";
 import { Converter } from "showdown";
+import { DeviceEventEmitter } from "react-native";
 import { keys } from "./Constants";
 import epilogueStorage from "./Storage";
-import { mergeProfilePosts } from "./ProfilePostsCache";
+import { deleteProfilePostsCache, mergeProfilePosts, WATCHED_POSTS_CACHE } from "./ProfilePostsCache";
+
+export const profilePostDeletedEvent = "epilogueProfilePostDeleted";
 
 export const moviePostSources = [
 	{ filter: "themoviedb.org", media_type: "movie" },
@@ -30,6 +33,26 @@ export async function fetchProfilePostsPage(context, source, offset, limit, sign
 	const { items } = await response.json();
 	if (!Array.isArray(items)) throw new Error("Invalid Micropub post list");
 	return items;
+}
+
+export async function deleteProfilePost(context, url) {
+	if (!context?.token || !url) throw new Error("Missing Micropub credentials or post URL");
+	const fields = { action: "delete", url };
+	if (context.blogID) fields["mp-destination"] = context.blogID;
+	const response = await fetch(context.endpoint, {
+		method: "POST",
+		headers: { Authorization: "Bearer " + context.token, "Content-Type": "application/json" },
+		body: JSON.stringify(fields)
+	});
+	if (!response.ok) throw new Error("Could not delete post");
+
+	const clearCaches = Promise.all([
+		deleteProfilePostsCache(context.cacheIdentity),
+		deleteProfilePostsCache(context.cacheIdentity, WATCHED_POSTS_CACHE)
+	]);
+	// Let open lists discard in-flight snapshots before either cache can be written again.
+	DeviceEventEmitter.emit(profilePostDeletedEvent, context.cacheIdentity, url);
+	await clearCaches;
 }
 
 export function parseProfilePosts(items, source) {

@@ -1,12 +1,15 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import React from "react";
-import { Alert, FlatList, TextInput } from "react-native";
+import { Alert, FlatList, Share, StyleSheet, TextInput } from "react-native";
+import Swipeable from "react-native-gesture-handler/Swipeable";
 import renderer from "react-test-renderer";
 import RNFS from "react-native-fs";
 
 import { ProfileScreen } from "../src/screens/ProfileScreen";
-import { writeProfilePostsCache } from "../src/ProfilePostsCache";
+import { readProfilePostsCache, WATCHED_POSTS_CACHE, writeProfilePostsCache } from "../src/ProfilePostsCache";
 import { keys } from "../src/Constants";
+import { ContextMenu } from "../src/ContextMenu";
+import { ProfilePostRow } from "../src/ProfilePostRow";
 
 let cacheFiles;
 beforeEach(() => {
@@ -97,6 +100,99 @@ it("clears credentials before resetting all section stacks on sign-out", async (
 		await renderer.act(async () => screen?.unmount());
 		alert.mockRestore();
 		global.fetch = previousFetch;
+	}
+});
+
+it("shares profile posts and only removes deleted posts after Micropub succeeds", async () => {
+	jest.useFakeTimers({ doNotFake: ["setImmediate"] });
+	const previousFetch = global.fetch;
+	const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+	const share = jest.spyOn(Share, "share").mockResolvedValue({ action: Share.dismissedAction });
+	const [username, endpoint, blogID] = ["reader", "https://example.com/micropub", "https://example.com/"];
+	const identity = [username, endpoint, blogID];
+	const url = "https://example.com/1";
+	const cachedPosts = [
+		{ id: "1", url, text: "Watched: [Arrival](https://themoviedb.org/movie/1)", display_text: "Watched: Arrival", posted_at: "2026-09-01", published_at: "2026-09-01T12:00:00Z", cover_url: "" },
+		{ id: "2", url: "https://example.com/2", text: "A book", display_text: "A book", posted_at: "2026-09-02", published_at: "2026-09-02T12:00:00Z", cover_url: "" }
+	];
+	let finishOldLoad;
+	let deleteSucceeded = false;
+	let screen;
+	const navigation = { setOptions: jest.fn(), navigate: jest.fn() };
+	RNFS.unlink.mockImplementation(async path => { cacheFiles.delete(path); });
+	global.fetch = jest.fn(async (requestURL, options) => {
+		if (options.method === "POST") return { ok: deleteSucceeded };
+		if (requestURL.includes("/libby/status")) return { ok: false };
+		if (!finishOldLoad) return new Promise(resolve => { finishOldLoad = resolve; });
+		return { ok: true, json: async () => ({ items: [] }) };
+	});
+
+	try {
+		await AsyncStorage.multiSet([
+			[keys.currentUsername, username], [keys.micropubURL, endpoint], [keys.currentBlogID, blogID],
+			[keys.authToken, "account-token"], [keys.micropubToken, "blog-token"]
+		]);
+		await writeProfilePostsCache(identity, cachedPosts);
+		await writeProfilePostsCache(identity, [cachedPosts[0]], WATCHED_POSTS_CACHE);
+		await renderer.act(async () => {
+			screen = renderer.create(<ProfileScreen navigation={navigation} />);
+		});
+		const row = screen.root.findAllByType(ProfilePostRow).find(post => post.props.item.url === url);
+		const swipeable = row.findByType(Swipeable);
+		expect(StyleSheet.flatten(swipeable.props.containerStyle)).toMatchObject({ borderBottomWidth: 0.5 });
+		const rowButton = row.findAllByProps({ accessibilityRole: "button" }).find(node => node.props.onPress && node.props.onTouchStart);
+		const at = pageX => ({ nativeEvent: { pageX } });
+		await renderer.act(async () => {
+			rowButton.props.onTouchStart(at(180));
+			rowButton.props.onPress(at(100));
+			rowButton.props.onTouchStart(at(180));
+			swipeable.props.onSwipeableOpenStartDrag("right");
+			rowButton.props.onPress(at(178));
+		});
+		expect(navigation.navigate).not.toHaveBeenCalled();
+		await renderer.act(async () => {
+			rowButton.props.onTouchStart(at(180));
+			await rowButton.props.onPress(at(178));
+		});
+		expect(navigation.navigate).toHaveBeenCalledWith("Post", { books: [] });
+
+		const menu = row.findByType(ContextMenu);
+		expect(menu.props.actions.map(action => action.title)).toEqual(["Share", "Edit Post", "Delete"]);
+		await renderer.act(async () => menu.props.onPress({ nativeEvent: { index: 0 } }));
+		expect(share).toHaveBeenCalledWith({ url });
+
+		const requests = () => global.fetch.mock.calls.filter(([, options]) => options.method === "POST");
+		const listURLs = () => screen.root.findByType(FlatList).props.data.map(item => item.url);
+		await renderer.act(async () => menu.props.onPress({ nativeEvent: { index: 2 } }));
+		expect(alert.mock.lastCall.slice(0, 2)).toEqual(["Delete post?", "This will delete the post from your blog."]);
+		expect(alert.mock.lastCall[2][0]).toMatchObject({ text: "Cancel", style: "cancel" });
+		expect(requests()).toHaveLength(0);
+		await renderer.act(async () => alert.mock.lastCall[2][1].onPress());
+		expect(alert.mock.lastCall[0]).toBe("Couldn’t delete post");
+		expect(listURLs()).toContain(url);
+		expect(await readProfilePostsCache(identity, WATCHED_POSTS_CACHE)).toEqual([cachedPosts[0]]);
+
+		deleteSucceeded = true;
+		await renderer.act(async () => menu.props.onPress({ nativeEvent: { index: 2 } }));
+		await renderer.act(async () => alert.mock.lastCall[2][1].onPress());
+		expect(requests().at(-1)).toEqual([endpoint, {
+			method: "POST",
+			headers: { Authorization: "Bearer blog-token", "Content-Type": "application/json" },
+			body: JSON.stringify({ action: "delete", url, "mp-destination": blogID })
+		}]);
+		expect(listURLs()).toEqual(["https://example.com/2"]);
+		expect(await readProfilePostsCache(identity)).toBeNull();
+		expect(await readProfilePostsCache(identity, WATCHED_POSTS_CACHE)).toBeNull();
+		await renderer.act(async () => finishOldLoad({ ok: true, json: async () => ({ items: [post("1", cachedPosts[0].text)] }) }));
+		expect(listURLs()).toEqual(["https://example.com/2"]);
+	} finally {
+		await renderer.act(async () => screen?.unmount());
+		await AsyncStorage.clear();
+		alert.mockRestore();
+		share.mockRestore();
+		RNFS.unlink.mockImplementation(async () => {});
+		global.fetch = previousFetch;
+		jest.useRealTimers();
 	}
 });
 

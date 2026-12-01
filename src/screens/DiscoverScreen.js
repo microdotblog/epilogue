@@ -1,6 +1,6 @@
 
 import React, { useState } from "react";
-import { Pressable, FlatList, Image, View, TouchableOpacity, Text, RefreshControl, ActivityIndicator, Platform, Share, StyleSheet, useColorScheme } from 'react-native';
+import { Pressable, FlatList, Image, View, TouchableOpacity, Text, RefreshControl, ActivityIndicator, Platform, StyleSheet, useColorScheme } from 'react-native';
 import { useScrollToTop } from "@react-navigation/native";
 import Clipboard from '@react-native-clipboard/clipboard';
 import FastImage from "react-native-fast-image";
@@ -8,6 +8,7 @@ import FastImage from "react-native-fast-image";
 import { ContextMenu } from "../ContextMenu";
 import { keys } from "../Constants";
 import { useEpilogueStyle } from "../hooks/useEpilogueStyle";
+import { useShareSheet } from "../hooks/useShareSheet";
 import epilogueStorage from "../Storage";
 import { Book } from "../models/Book";
 import { BookSearchField } from "../BookSearchField";
@@ -21,6 +22,7 @@ const discoverSources = [
 
 export function DiscoverScreen({ navigation }) {		
 	const styles = useEpilogueStyle();
+	const { share, blocksTouches } = useShareSheet();
 	const dark = useColorScheme() === "dark";
 	useProfileHeader(navigation, styles);
 	const iosMajorVersion = Number.parseInt(String(Platform.Version).split(".")[0], 10);
@@ -205,30 +207,18 @@ export function DiscoverScreen({ navigation }) {
 		});
 	}
 	
-	const onShare = async (url, title, author) => {
-		try { 
-			const result = await Share.share({
-				message: title + ' by ' + author,
-				url: url,
-			})
-			if (result.action === Share.sharedAction) {
-				if (result.activityType) {
-					switch (result.activityType) {
-						case 'com.apple.UIKit.activity.CopyToPasteboard':
-							Clipboard.setString(url)
-							break
-					}
-				} else {	
-					
-				}
-			} else if (result.action === Share.dismissedAction) {
-				
+	async function onShare(url, title, author) {
+		try {
+			const result = await share({ message: title + " by " + author, url });
+			if (result?.activityType === "com.apple.UIKit.activity.CopyToPasteboard") {
+				Clipboard.setString(url);
 			}
-		} catch (error) {
-			alert(error.message)
+		}
+		catch (error) {
+			alert(error.message);
 		}
 	}
-	
+
 	const onCopyToBookshelfName = async (bookshelf_name, book_item) => {
 		epilogueStorage.get(keys.allBookshelves).then(bookshelves => {
 			var found_bookshelf;
@@ -444,7 +434,7 @@ export function DiscoverScreen({ navigation }) {
 					// let shelf_id = nativeEvent.event;
 					if (nativeEvent.name === 'Share') {
 						let url = "https://micro.blog/books/" + item._microblog.isbn;
-						onShare(url, item._microblog.book_title, item._microblog.book_author);
+						return onShare(url, item._microblog.book_title, item._microblog.book_author);
 					}
 					else {
 						onCopyToBookshelfName(nativeEvent.name, item);
@@ -508,7 +498,7 @@ export function DiscoverScreen({ navigation }) {
 	);
 	
 	return (
-		<View style={{ flex: 1 }} onLayout={({ nativeEvent }) => {
+		<View style={{ flex: 1 }} pointerEvents={blocksTouches ? "box-only" : "auto"} onLayout={({ nativeEvent }) => {
 			setColumns(bestColumnsForWidth(nativeEvent.layout.width));
 		}}>
 		{loadError ? (

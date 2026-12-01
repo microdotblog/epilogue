@@ -2,9 +2,6 @@ import React, { useState, useRef } from "react";
 import type { Node } from "react";
 import { Alert, Linking, ActivityIndicator, useColorScheme, Pressable, Button, Image, FlatList, StyleSheet, Text, SafeAreaView, View, ScrollView, AppState, DeviceEventEmitter, Platform } from "react-native";
 import { useScrollToTop } from "@react-navigation/native";
-import Swipeable from "react-native-gesture-handler/Swipeable";
-import { Animated } from 'react-native';
-import { RectButton } from 'react-native-gesture-handler';
 import FastImage from "react-native-fast-image";
 
 import { BookshelfPopupMenu, BookshelfPopupMenuTrigger } from "../BookshelfPopupMenu";
@@ -14,6 +11,7 @@ import epilogueStorage from "../Storage";
 import { Icon } from "../Icon";
 import { Book } from "../models/Book";
 import { BookSearchField } from "../BookSearchField";
+import { SwipeableRemoveRow } from "../SwipeableRemoveRow";
 import { refreshProfileAvatar, useProfileHeader } from "../ProfileHeaderButton";
 import { SidebarBookshelvesContext, SidebarVisibleContext } from "../navigation/SidebarContext";
 import {
@@ -26,47 +24,6 @@ import {
 	refreshAllBookshelfCachesInBackground,
 	writeLatestBooksCache
 } from "../BookshelfCache";
-
-function BookSwipeableRow({ bookID, bookshelfID, children, onRemove, styles }) {
-	const swipeableRef = useRef(null);
-
-	const renderRightActions = (progress) => {
-		const actionOpacity = progress.interpolate({
-			inputRange: [0, 0.2, 0.85, 1],
-			outputRange: [0, 0, 1, 1],
-			extrapolate: "clamp",
-		});
-
-		return (
-			<View style={styles.removeContainer}>
-				<RectButton style={styles.removeAction} onPress={() => {
-					swipeableRef.current?.close?.();
-					onRemove(bookID, bookshelfID);
-				}}>
-					<Animated.View style={{ opacity: actionOpacity }}>
-						<View style={styles.removeCircle}>
-							<Icon name="trash" color="#FFFFFF" size={18} />
-						</View>
-					</Animated.View>
-				</RectButton>
-			</View>
-		);
-	};
-
-	return (
-		<Swipeable
-			enableTrackpadTwoFingerGesture={true}
-			friction={1}
-			overshootFriction={8}
-			overshootRight={false}
-			ref={swipeableRef}
-			renderRightActions={renderRightActions}
-			rightThreshold={40}
-		>
-			{children}
-		</Swipeable>
-	);
-}
 
 function resolveBookshelfFromItems(items, preferred_bookshelf) {
 	if (!items || items.length == 0) {
@@ -780,7 +737,7 @@ export function HomeScreen({ navigation }) {
 						</Pressable>
 					</View>
 				) : (
-				<BookSwipeableRow bookID={item.id} bookshelfID={item.bookshelf_id} onRemove={removeFromBookshelf} styles={styles}>
+				<SwipeableRemoveRow onRemove={() => removeFromBookshelf(item.id, item.bookshelf_id)} accessibilityLabel="Remove from bookshelf" styles={styles}>
 					<Pressable
 						onPress={() => {
 							onShowBookPressed(item);
@@ -799,7 +756,7 @@ export function HomeScreen({ navigation }) {
 							</View>
 						</View>
 					</Pressable>
-				</BookSwipeableRow>
+				</SwipeableRemoveRow>
 				)
 				}
 				keyExtractor = { item => item.list_id || item.id }

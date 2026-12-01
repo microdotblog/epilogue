@@ -472,7 +472,9 @@ export const light = StyleSheet.create({
 		paddingTop: 15,
 		paddingBottom: 15,
 		paddingLeft: 15,
-		paddingRight: 15,
+		paddingRight: 15
+	},
+	profilePostDivider: {
 		borderBottomColor: "#DEDEDE",
 		borderBottomWidth: 0.5
 	},
@@ -1269,7 +1271,7 @@ export const dark = StyleSheet.create({
 	profileUsername: {
 		color: "#E5E7EB"
 	},
-	profilePost: {
+	profilePostDivider: {
 		borderBottomColor: "#444444"
 	},
 	profilePostText: {

@@ -1,11 +1,14 @@
 import React from "react";
-import { FlatList, TextInput } from "react-native";
+import { Alert, FlatList, Platform, Share, TextInput } from "react-native";
+import { MenuView } from "@react-native-menu/menu";
 import { InAppBrowser } from "react-native-inappbrowser-reborn";
+import { RectButton } from "react-native-gesture-handler";
 import RNFS from "react-native-fs";
 import renderer from "react-test-renderer";
 import { BookshelfPopupMenu } from "../src/BookshelfPopupMenu";
 import HighlightingText from "../src/components/text/highlighting_text";
 import { keys } from "../src/Constants";
+import { ContextMenu } from "../src/ContextMenu";
 import { ProfilePostRow } from "../src/ProfilePostRow";
 import { MoviesScreen } from "../src/screens/MoviesScreen";
 import { PostScreen } from "../src/screens/PostScreen";
@@ -30,8 +33,19 @@ jest.mock("../src/Storage", () => ({ get: jest.fn(), set: jest.fn() }));
 jest.mock("react-native-safe-area-context", () => ({
 	useSafeAreaInsets: () => ({ top: 0, left: 0, right: 0, bottom: 0 })
 }));
+const mockShowMenu = jest.fn();
+jest.mock("@react-native-menu/menu", () => {
+	const React = require("react");
+	return {
+		MenuView: React.forwardRef((props, ref) => {
+			React.useImperativeHandle(ref, () => ({ show: mockShowMenu }));
+			return null;
+		})
+	};
+});
 
 const originalFetch = global.fetch;
+const originalOS = Platform.OS;
 const identity = ["reader", "https://micro.blog/micropub", "https://example.com/"];
 let screen;
 
@@ -51,6 +65,8 @@ beforeEach(() => {
 afterEach(async () => {
 	await renderer.act(async () => screen?.unmount());
 	global.fetch = originalFetch;
+	Platform.OS = originalOS;
+	jest.restoreAllMocks();
 	jest.clearAllMocks();
 });
 
@@ -161,7 +177,16 @@ it("switches between discovery and watched posts and refetches watched posts aft
 	expect(list().data.map(item => item.id)).toEqual(["2", "1"]);
 	expect(global.fetch).toHaveBeenCalledTimes(fetchCount);
 
-	reviews = [tmdbPost];
+	const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+	const deleteRow = screen.root.findAllByType(ProfilePostRow).find(post => post.props.item.id === "2");
+	const swipeDelete = deleteRow.findByType(RectButton);
+	expect(swipeDelete.findAllByProps({ accessibilityLabel: "Delete post" })).not.toHaveLength(0);
+	await renderer.act(async () => swipeDelete.props.onPress());
+	expect(global.fetch).toHaveBeenCalledTimes(fetchCount);
+	const confirm = alert.mock.lastCall[2].find(button => button.style === "destructive");
+	await renderer.act(async () => confirm.onPress());
+	expect(list().data.map(item => item.id)).toEqual(["1"]);
+
 	await renderer.act(async () => list().onRefresh());
 	expect(list().data.map(item => item.id)).toEqual(["1"]);
 	expect(RNFS.unlink).toHaveBeenCalledWith("/tmp/cache/ProfilePosts/WatchedPosts-example.com.json");
@@ -169,6 +194,20 @@ it("switches between discovery and watched posts and refetches watched posts aft
 	const row = screen.root.findByType(ProfilePostRow);
 	const button = row.findAllByProps({ accessibilityRole: "button" }).find(node => node.props.onPress);
 	await renderer.act(async () => button.props.onPress());
+	expect(navigation.navigate).toHaveBeenCalledWith("Post", { books: [] });
+	navigation.navigate.mockClear();
+
+	const contextMenu = row.findByType(ContextMenu).props;
+	expect(contextMenu.actions.map(action => action.title)).toEqual(["Share", "Edit Post", "Delete"]);
+	let dismissShare;
+	const share = jest.spyOn(Share, "share").mockImplementation(() => new Promise(resolve => { dismissShare = resolve; }));
+	await renderer.act(async () => { contextMenu.onPress({ nativeEvent: { index: 0 } }); });
+	expect(share).toHaveBeenCalledWith({ url: tmdbPost.properties.url[0] });
+	expect(screen.root.findAllByProps({ pointerEvents: "box-only" })).not.toHaveLength(0);
+	await renderer.act(async () => dismissShare({ action: Share.dismissedAction }));
+	expect(screen.root.findAllByProps({ pointerEvents: "box-only" })).toHaveLength(0);
+	expect(navigation.navigate).not.toHaveBeenCalled();
+	await renderer.act(async () => contextMenu.onPress({ nativeEvent: { index: 1 } }));
 	expect(navigation.navigate).toHaveBeenCalledWith("Post", { books: [] });
 	mockBlur();
 
@@ -193,4 +232,34 @@ it("switches between discovery and watched posts and refetches watched posts aft
 	await renderer.act(async () => mockFocus());
 	expect(list().data).toEqual([]);
 	expect(list().ListEmptyComponent.props.children).toBe("No watched posts yet.");
+});
+
+it("opens the Android system menu on hold and shares the post permalink", async () => {
+	Platform.OS = "android";
+	const item = {
+		url: "https://example.com/movie-review",
+		text: "Watched: Arrival",
+		display_text: "Watched: Arrival",
+		posted_at: "2026-11-01"
+	};
+	const navigation = { navigate: jest.fn() };
+	const share = jest.fn();
+	const confirmDelete = jest.fn();
+	await renderer.act(async () => {
+		screen = renderer.create(<ProfilePostRow item={item} navigation={navigation} styles={{}} onShare={share} onDelete={confirmDelete} />);
+	});
+	const button = screen.root.findAllByProps({ accessibilityRole: "button" }).find(node => node.props.onLongPress);
+	await renderer.act(async () => button.props.onLongPress());
+	expect(mockShowMenu).toHaveBeenCalledTimes(1);
+	expect(navigation.navigate).not.toHaveBeenCalled();
+
+	const menu = screen.root.findByType(MenuView).props;
+	expect(menu.actions.map(action => action.title)).toEqual(["Share", "Edit Post", "Delete"]);
+	expect(menu.actions[2].attributes.destructive).toBe(true);
+	await renderer.act(async () => menu.onPressAction({ nativeEvent: { event: "share" } }));
+	expect(share).toHaveBeenCalledWith(item.url);
+	await renderer.act(async () => menu.onPressAction({ nativeEvent: { event: "edit" } }));
+	expect(navigation.navigate).toHaveBeenCalledWith("Post", { books: [] });
+	await renderer.act(async () => menu.onPressAction({ nativeEvent: { event: "delete" } }));
+	expect(confirmDelete).toHaveBeenCalledWith(item.url);
 });

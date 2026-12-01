@@ -1,6 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import React from "react";
-import { DeviceEventEmitter, Linking, View } from "react-native";
+import { DeviceEventEmitter, FlatList, Linking, View } from "react-native";
 import renderer from "react-test-renderer";
 
 import { cacheBookshelfDataForID, refreshAllBookshelfCachesInBackground } from "../src/BookshelfCache";
@@ -247,7 +247,7 @@ it("does not persist a selected bookshelf until its books load", async () => {
 
 		expect(await storedBookshelf()).toEqual(shelf_b);
 		expect(screen.root.findByProps({ testID: "bookshelf-popup" }).props.selectedBookshelfID).toBe("B");
-		expect(screen.root.findAll(node => node.props.bookID == "book-B" && node.props.bookshelfID == "B")).not.toHaveLength(0);
+		expect(screen.root.findByType(FlatList).props.data).toContainEqual(expect.objectContaining({ id: "book-B", bookshelf_id: "B" }));
 	}
 	finally {
 		global.fetch = previous_fetch;

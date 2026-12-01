@@ -1,0 +1,53 @@
+diff --git a/ios/ContextMenuView.m b/ios/ContextMenuView.m
+index e10a830c1620d8def92d690e44d3ef058c7e78a5..92aa666c19a295680ac3166a571af4ea56b26a12 100644
+--- a/ios/ContextMenuView.m
++++ b/ios/ContextMenuView.m
+@@ -65,7 +65,7 @@ - (void)layoutSubviews
+ }
+ 
+ - (nullable UIContextMenuConfiguration *)contextMenuInteraction:(nonnull UIContextMenuInteraction *)interaction configurationForMenuAtLocation:(CGPoint)location API_AVAILABLE(ios(13.0)) {
+-  if (_disabled) {
++  if (_disabled || self.window == nil) {
+     return nil;
+   }
+ 
+@@ -158,20 +158,11 @@ - (UIPreviewParameters *)getPreviewParams {
+     return previewParams;
+ }
+ 
+-- (UITargetedPreview *)contextMenuInteraction:(UIContextMenuInteraction *)interaction previewForHighlightingMenuWithConfiguration:(UIContextMenuConfiguration *)configuration API_AVAILABLE(ios(13.0)) {
+-    UIPreviewTarget* previewTarget = [[UIPreviewTarget alloc] initWithContainer:self center:self.reactSubviews.firstObject.center];
+-    
+-    
+-    return [[UITargetedPreview alloc] initWithView:self.reactSubviews.firstObject
+-                                        parameters:[self getPreviewParams]
+-                                            target:previewTarget];
+-}
+-
+-- (UITargetedPreview *)contextMenuInteraction:(UIContextMenuInteraction *)interaction previewForDismissingMenuWithConfiguration:(UIContextMenuConfiguration *)configuration API_AVAILABLE(ios(13.0)) {
++- (nullable UITargetedPreview *)previewForAttachedSubview API_AVAILABLE(ios(13.0)) {
+     UIView *hostView = self.reactSubviews.firstObject;
+-    
+-    if (!hostView.window) {
+-        // The view is no longer available; it was unmounted.
++    UIWindow *window = self.window;
++    // UIKit can request either preview after React Native removes the row.
++    if (window == nil || hostView.window != window || hostView.superview != self) {
+         return nil;
+     }
+     
+@@ -182,6 +173,14 @@ - (UITargetedPreview *)contextMenuInteraction:(UIContextMenuInteraction *)intera
+                                             target:previewTarget];
+ }
+ 
++- (nullable UITargetedPreview *)contextMenuInteraction:(UIContextMenuInteraction *)interaction previewForHighlightingMenuWithConfiguration:(UIContextMenuConfiguration *)configuration API_AVAILABLE(ios(13.0)) {
++    return [self previewForAttachedSubview];
++}
++
++- (nullable UITargetedPreview *)contextMenuInteraction:(UIContextMenuInteraction *)interaction previewForDismissingMenuWithConfiguration:(UIContextMenuConfiguration *)configuration API_AVAILABLE(ios(13.0)) {
++    return [self previewForAttachedSubview];
++}
++
+ - (UIMenuElement*) createMenuElementForAction:(ContextMenuAction *)action atIndexPath:(NSArray<NSNumber *> *)indexPath {
+     UIMenuElement* menuElement = nil;
+     UIImage *iconImage = nil;

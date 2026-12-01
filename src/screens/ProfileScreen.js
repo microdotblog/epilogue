@@ -1,16 +1,17 @@
 import React, { useState } from "react";
 import type { Node } from "react";
-import { Alert, TextInput, ActivityIndicator, Pressable, Button, Image, StyleSheet, Text, SafeAreaView, View, FlatList, useColorScheme, Animated, LayoutAnimation } from "react-native";
+import { Alert, TextInput, ActivityIndicator, DeviceEventEmitter, Pressable, Button, Image, StyleSheet, Text, SafeAreaView, View, FlatList, useColorScheme, Animated, LayoutAnimation } from "react-native";
 import { useFocusEffect } from "@react-navigation/native";
 import * as Application from "expo-application";
 
 import { keys, libbyAPIURL } from "../Constants";
 import { useEpilogueStyle } from '../hooks/useEpilogueStyle';
+import { useProfilePostActions } from "../hooks/useProfilePostActions";
 import epilogueStorage from "../Storage";
 import { clearBookCaches } from "../BookshelfCache";
 import { Icon } from "../Icon";
 import { readProfilePostsCache, writeProfilePostsCache, clearProfilePostsCaches, mergeProfilePosts } from "../ProfilePostsCache";
-import { fetchProfilePostsPage, loadProfilePostsContext, moviePostSources, parseProfilePosts } from "../ProfilePosts";
+import { fetchProfilePostsPage, loadProfilePostsContext, moviePostSources, parseProfilePosts, profilePostDeletedEvent } from "../ProfilePosts";
 import { ProfilePostRow } from "../ProfilePostRow";
 
 const profilePostSources = [
@@ -44,15 +45,23 @@ export function ProfileScreen({ navigation }) {
 	const appBuildLabel = appBuildDisplayLabel();
 
 	const activePostsLoad = React.useRef(0);
+	const postsContext = React.useRef(null);
+	const { sharePost, confirmDeletePost, blocksTouches } = useProfilePostActions(postsContext);
 
     useFocusEffect(
 		React.useCallback(() => {
 			const libbyStatus = new AbortController();
 			onFocus(navigation);
 			loadLibbyStatus(libbyStatus.signal);
+			const subscription = DeviceEventEmitter.addListener(profilePostDeletedEvent, (cacheIdentity, url) => {
+				if (JSON.stringify(cacheIdentity) !== JSON.stringify(postsContext.current?.cacheIdentity)) return;
+				setPosts(items => items.filter(post => post.url !== url));
+				loadPosts(true);
+			});
 			
 			return () => {
 				libbyStatus.abort();
+				subscription.remove();
 				onBlur(navigation);
 			};
 		}, [])
@@ -120,14 +129,18 @@ export function ProfileScreen({ navigation }) {
 		epilogueStorage.set(keys.currentTextExtra, "");				
 	}
 
-	async function loadPosts() {
+	async function loadPosts(keepCurrentPosts = false) {
 		const loadID = ++activePostsLoad.current;
 		setDownloading(true);
-		setHasLoadedPosts(false);
-		setPosts([]);
-		setSearching(false);
-		setSearchText("");
+		if (!keepCurrentPosts) {
+			setHasLoadedPosts(false);
+			setPosts([]);
+			setSearching(false);
+			setSearchText("");
+		}
 		const context = { ...await loadProfilePostsContext(), loadID };
+		if (loadID !== activePostsLoad.current) return;
+		postsContext.current = context;
 		const cachedPosts = await readProfilePostsCache(context.cacheIdentity);
 		if (loadID !== activePostsLoad.current) {
 			return;
@@ -146,7 +159,7 @@ export function ProfileScreen({ navigation }) {
 			};
 		});
 
-		loadNextPostsPage(context, sources, 0, cachedPosts || [], cachedPosts !== null);
+		loadNextPostsPage(context, sources, 0, cachedPosts || [], cachedPosts !== null || keepCurrentPosts);
 	}
 
 	function loadNextPostsPage(context, sources, source_index, previous_posts, did_initial_update) {
@@ -308,7 +321,7 @@ export function ProfileScreen({ navigation }) {
 	}
 	
 	return (
-		<View style={styles.container}>
+		<View style={styles.container} pointerEvents={blocksTouches ? "box-only" : "auto"}>
 			<View style={styles.profilePane}>
 				<Image style={styles.profilePhoto} source={{ uri: "https://micro.blog/" + username + "/avatar.jpg" }} />
 				<Text style={styles.profileUsername}>@{username}</Text>
@@ -392,7 +405,7 @@ export function ProfileScreen({ navigation }) {
 				keyboardDismissMode="on-drag"
 				onScrollBeginDrag={hideVersionPane}
 				onMomentumScrollBegin={hideVersionPane}
-				renderItem={({ item }) => <ProfilePostRow item={item} navigation={navigation} styles={styles} />}
+				renderItem={({ item }) => <ProfilePostRow item={item} navigation={navigation} styles={styles} onShare={sharePost} onDelete={confirmDeletePost} />}
 				keyExtractor = { item => item.id }
 			/>
 			<Animated.View

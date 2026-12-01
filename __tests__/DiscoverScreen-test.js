@@ -1,5 +1,5 @@
 import React from "react";
-import { FlatList, Platform, StyleSheet, TouchableOpacity, View } from "react-native";
+import { FlatList, Platform, Share, StyleSheet, TouchableOpacity, View } from "react-native";
 import FastImage from "react-native-fast-image";
 import renderer from "react-test-renderer";
 import { DiscoverScreen } from "../src/screens/DiscoverScreen";
@@ -7,6 +7,7 @@ import { readBookshelfIDsContainingBook } from "../src/BookshelfCache";
 import epilogueStorage from "../src/Storage";
 import { keys } from "../src/Constants";
 import { BookSearchField } from "../src/BookSearchField";
+import { ContextMenu } from "../src/ContextMenu";
 
 jest.mock("@react-navigation/native", () => ({ useScrollToTop: jest.fn() }));
 jest.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }) }));
@@ -32,6 +33,7 @@ afterEach(async () => {
 	if (originalIsPad) Object.defineProperty(Platform, "isPad", originalIsPad);
 	else delete Platform.isPad;
 	global.fetch = originalFetch;
+	jest.restoreAllMocks();
 	jest.clearAllMocks();
 	epilogueStorage.get.mockImplementation(() => Promise.resolve([]));
 	readBookshelfIDsContainingBook.mockImplementation(async () => []);
@@ -96,6 +98,23 @@ it("preserves the phone grid sizing", async () => {
 	expect(screen.root.findByType(FlatList).props.numColumns).toBe(3);
 	expect(StyleSheet.flatten(screen.root.findByType(TouchableOpacity).props.style).height).toBe(176);
 	expect(screen.root.findByType(FastImage).props.resizeMode).toBe("cover");
+});
+
+it("blocks book taps while the iOS share sheet is open", async () => {
+	Platform.OS = "ios";
+	const { navigation } = await openDiscover(false);
+	let dismissShare;
+	const share = jest.spyOn(Share, "share").mockImplementation(() => new Promise(resolve => { dismissShare = resolve; }));
+	const menu = screen.root.findByType(ContextMenu);
+	await renderer.act(async () => { menu.props.onPress({ nativeEvent: { name: "Share" } }); });
+	expect(share).toHaveBeenCalledWith({ message: "A book by An author", url: `https://micro.blog/books/${book._microblog.isbn}` });
+	expect(screen.root.findAllByProps({ pointerEvents: "box-only" })).not.toHaveLength(0);
+
+	await renderer.act(async () => dismissShare({ action: Share.dismissedAction }));
+	expect(screen.root.findAllByProps({ pointerEvents: "box-only" })).toHaveLength(0);
+	expect(navigation.navigate).not.toHaveBeenCalled();
+	await renderer.act(async () => screen.root.findByType(TouchableOpacity).props.onPress());
+	expect(navigation.navigate).toHaveBeenCalledWith("PostDetails", expect.anything());
 });
 
 it("switches feeds and uses the selected source for refresh and focus", async () => {

@@ -1,5 +1,5 @@
 import React, { useRef, useState } from "react";
-import { ActivityIndicator, Animated, FlatList, Image, Keyboard, Platform, Pressable, Text, TextInput, useColorScheme, View } from "react-native";
+import { ActivityIndicator, Animated, DeviceEventEmitter, FlatList, Image, Keyboard, Platform, Pressable, Text, TextInput, useColorScheme, View } from "react-native";
 import { useFocusEffect, useScrollToTop } from "@react-navigation/native";
 import { InAppBrowser } from 'react-native-inappbrowser-reborn'
 import FastImage from "react-native-fast-image";
@@ -7,11 +7,12 @@ import FastImage from "react-native-fast-image";
 import { keys } from "../Constants";
 import { MOVIE_POSTER_HEIGHT, MOVIE_POSTER_WIDTH } from "../Styles";
 import { useEpilogueStyle } from "../hooks/useEpilogueStyle";
+import { useProfilePostActions } from "../hooks/useProfilePostActions";
 import epilogueStorage from "../Storage";
 import { useProfileHeader } from "../ProfileHeaderButton";
 import { BookshelfPopupMenu, BookshelfPopupMenuTrigger } from "../BookshelfPopupMenu";
 import { Icon } from "../Icon";
-import { fetchWatchedPosts, loadProfilePostsContext } from "../ProfilePosts";
+import { fetchWatchedPosts, loadProfilePostsContext, profilePostDeletedEvent } from "../ProfilePosts";
 import { ProfilePostRow } from "../ProfilePostRow";
 import { deleteProfilePostsCache, readProfilePostsCache, WATCHED_POSTS_CACHE, writeProfilePostsCache } from "../ProfilePostsCache";
 
@@ -40,8 +41,9 @@ export function MoviesScreen({ navigation }) {
 	const [ watchedPosts, setWatchedPosts ] = useState(null);
 	const [ watchedRefreshing, setWatchedRefreshing ] = useState(false);
 	const [ watchedError, setWatchedError ] = useState(false);
-	const watchedIdentityRef = useRef(null);
+	const watchedContextRef = useRef(null);
 	const watchedRequestRef = useRef(null);
+	const { sharePost, confirmDeletePost, blocksTouches } = useProfilePostActions(watchedContextRef);
 
 	const [ hideCredits, setHideCredits ] = useState(false);
 	const hideCreditsTimeout = useRef(null);
@@ -73,6 +75,17 @@ export function MoviesScreen({ navigation }) {
 			loadMovies(submittedQueryRef.current);
 		}
 	}, [isWatched]));
+
+	React.useEffect(() => {
+		const subscription = DeviceEventEmitter.addListener(profilePostDeletedEvent, (cacheIdentity, url) => {
+			if (JSON.stringify(cacheIdentity) !== JSON.stringify(watchedContextRef.current?.cacheIdentity)) return;
+			watchedRequestRef.current?.abort();
+			setWatchedPosts(posts => posts?.filter(post => post.url !== url) ?? null);
+			setWatchedRefreshing(false);
+			if (isWatched && navigation.isFocused?.() !== false) loadWatchedPosts();
+		});
+		return () => subscription.remove();
+	}, [isWatched, navigation]);
 
 	React.useEffect(() => {
 		return () => {
@@ -182,11 +195,10 @@ export function MoviesScreen({ navigation }) {
 		try {
 			const context = await loadProfilePostsContext();
 			if (request.signal.aborted) return;
-			const identity = JSON.stringify(context.cacheIdentity);
-			if (identity !== watchedIdentityRef.current) {
-				watchedIdentityRef.current = identity;
+			if (JSON.stringify(context.cacheIdentity) !== JSON.stringify(watchedContextRef.current?.cacheIdentity)) {
 				setWatchedPosts(null);
 			}
+			watchedContextRef.current = context;
 			if (refresh) {
 				await deleteProfilePostsCache(context.cacheIdentity, WATCHED_POSTS_CACHE);
 			}
@@ -316,7 +328,7 @@ export function MoviesScreen({ navigation }) {
 	const showSpinner = isWatched ? watchedPosts === null && !watchedError : loading;
 
 	return (
-		<View style={[styles.discoverView, { overflow: "hidden" }]}>
+		<View style={[styles.discoverView, { overflow: "hidden" }]} pointerEvents={blocksTouches ? "box-only" : "auto"}>
 			{!isWatched && (
 				<TextInput style={styles.searchField} defaultValue={searchTextRef.current} onChangeText={onChangeSearch} onEndEditing={onRunSearch} onFocus={() => {
 					if (hideCreditsTimeout.current) {
@@ -338,7 +350,7 @@ export function MoviesScreen({ navigation }) {
 					data={isWatched ? watchedPosts : movies}
 					keyExtractor={(item, index) => item.id ?? index.toString()}
 					renderItem={isWatched
-						? ({ item }) => <ProfilePostRow item={item} navigation={navigation} styles={styles} />
+						? ({ item }) => <ProfilePostRow item={item} navigation={navigation} styles={styles} onShare={sharePost} onDelete={confirmDeletePost} />
 						: renderMovie}
 					refreshing={isWatched ? watchedRefreshing : refreshing}
 					onRefresh={isWatched ? () => loadWatchedPosts(true) : () => loadMovies(submittedQueryRef.current, true)}
