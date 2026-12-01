@@ -2,10 +2,7 @@ import React, { useState } from "react";
 import type { Node } from "react";
 import { Alert, TextInput, ActivityIndicator, Pressable, Button, Image, StyleSheet, Text, SafeAreaView, View, FlatList, useColorScheme, Animated, LayoutAnimation } from "react-native";
 import { useFocusEffect } from "@react-navigation/native";
-import { DOMParser } from "@xmldom/xmldom";
 import * as Application from "expo-application";
-import FastImage from "react-native-fast-image";
-var showdown  = require("showdown");
 
 import { keys, libbyAPIURL } from "../Constants";
 import { useEpilogueStyle } from '../hooks/useEpilogueStyle';
@@ -13,11 +10,12 @@ import epilogueStorage from "../Storage";
 import { clearBookCaches } from "../BookshelfCache";
 import { Icon } from "../Icon";
 import { readProfilePostsCache, writeProfilePostsCache, clearProfilePostsCaches, mergeProfilePosts } from "../ProfilePostsCache";
+import { fetchProfilePostsPage, loadProfilePostsContext, moviePostSources, parseProfilePosts } from "../ProfilePosts";
+import { ProfilePostRow } from "../ProfilePostRow";
 
 const profilePostSources = [
 	{ filter: "micro.blog/books/", media_type: "book" },
-	{ filter: "themoviedb.org", media_type: "movie" },
-	{ filter: "letterboxd.com", media_type: "letterboxd" }
+	...moviePostSources
 ];
 
 const AnimatedFlatList = Animated.createAnimatedComponent(FlatList);
@@ -129,16 +127,7 @@ export function ProfileScreen({ navigation }) {
 		setPosts([]);
 		setSearching(false);
 		setSearchText("");
-		const [username, endpoint, blogID, authToken, micropubToken] = await Promise.all([
-			keys.currentUsername, keys.micropubURL, keys.currentBlogID, keys.authToken, keys.micropubToken
-		].map(key => epilogueStorage.get(key)));
-		const context = {
-			loadID,
-			endpoint: endpoint || "https://micro.blog/micropub",
-			blogID,
-			token: micropubToken ?? authToken
-		};
-		context.cacheIdentity = [username || "", context.endpoint, blogID || ""];
+		const context = { ...await loadProfilePostsContext(), loadID };
 		const cachedPosts = await readProfilePostsCache(context.cacheIdentity);
 		if (loadID !== activePostsLoad.current) {
 			return;
@@ -174,98 +163,16 @@ export function ProfileScreen({ navigation }) {
 		}
 
 		const source = sources[source_index];
-		
-		const options = { headers: { "Authorization": "Bearer " + context.token } };
-		const blog_id = context.blogID;
-		var use_url = context.endpoint;
-
-		if (use_url.includes("?")) {
-			use_url = use_url + "&q=source&offset=" + source.offset;
-		}
-		else {
-			use_url = use_url + "?q=source&offset=" + source.offset;
-		}
-		if (source.offset == 0) {
-			use_url = use_url + "&limit=20";
-		}
-		use_url = use_url + "&filter=" + encodeURIComponent(source.filter);
-
-		if ((blog_id != null) && (blog_id.length > 0)) {
-			use_url = use_url + "&mp-destination=" + encodeURIComponent(blog_id);
-		}
-
-		fetch(use_url, options).then(response => {
-			if (response.ok === false) {
-				throw new Error("Could not download posts");
-			}
-			return response.json();
-		}).then(data => {
+		fetchProfilePostsPage(context, source, source.offset, source.offset === 0 ? 20 : undefined).then(items => {
 			if (context.loadID !== activePostsLoad.current) {
 				return;
 			}
-			var new_items = [];
-			const html_parser = new DOMParser({ onError: (error) => {
-				// silently ignore errors
-			}});
-			const md_parser = new showdown.Converter();
-			const num_posts = data.items.length;
-
-			for (let item of data.items) {
-				const markdown = item.properties.content[0];
-				if (markdown.includes(source.filter)) {
-					// convert from Markdown and parse HTML
-					const html = "<html>" + md_parser.makeHtml(markdown) + "</html>";
-					const doc = html_parser.parseFromString(html, "text/html");
-					const text = doc.documentElement.textContent;
-					const replace_emojis = [ "📚", "🍿", "📺", "🎥", "🎬" ];
-					let display_text = text;
-					for (const emoji of replace_emojis) {
-						display_text = display_text.replaceAll(emoji, "");
-					}
-					const published_at = item.properties.published[0];
-					const date_s = published_at.slice(0, 10);
-
-					// try to get the book ISBN
-					let isbn = "";
-					let cover_url = "";
-					if (source.media_type == "book") {
-						const a_tags = doc.getElementsByTagName("a");
-						for (let i = 0; i < a_tags.length; i++) {
-							if (isbn.length == 0) {
-								const a_tag = a_tags[i];
-								const href = a_tag.getAttribute("href");
-								if (href && href.includes("micro.blog/books/")) {
-									const pieces = href.split("/");
-									isbn = pieces[pieces.length - 1];
-									cover_url = `https://micro.blog/books/${isbn}/cover.jpg`;
-								}
-							}
-						}
-					}
-					else if (source.media_type == "movie") {
-						const thumbnail = item.properties["microblog-thumbnail"]?.[0];
-						if ((thumbnail != null) && (thumbnail.length > 0)) {
-							cover_url = thumbnail;
-						}
-					}
-
-					new_items.push({
-						id: item.properties.uid[0],
-						url: item.properties.url[0],
-						text: markdown,
-						display_text: display_text,
-						posted_at: date_s,
-						published_at: published_at,
-						media_type: source.media_type,
-						isbn: isbn,
-						cover_url: cover_url
-					});
-				}
-			}
+			const new_items = parseProfilePosts(items, source);
+			const num_posts = items.length;
 
 			const new_sources = sources.slice();
-			const reached_cache = source.latestCachedID != null && data.items.some(item =>
-				String(item.properties.uid[0]) === source.latestCachedID
+			const reached_cache = source.latestCachedID != null && items.some(item =>
+				String(item.properties?.uid?.[0]) === source.latestCachedID
 			);
 			if (num_posts == 0 || reached_cache) {
 				new_sources[source_index] = {
@@ -400,20 +307,6 @@ export function ProfileScreen({ navigation }) {
 		]).start();
 	}
 	
-	function onEditPost(item) {
-		const s = item.text;
-		const url = item.url;
-
-		epilogueStorage.set(keys.currentPostURL, url).then(() => {
-			epilogueStorage.set(keys.currentText, s).then(() => {
-				const params = {
-					books: []
-				};
-				navigation.navigate("Post", params);
-			});
-		});
-	}
-	
 	return (
 		<View style={styles.container}>
 			<View style={styles.profilePane}>
@@ -499,21 +392,7 @@ export function ProfileScreen({ navigation }) {
 				keyboardDismissMode="on-drag"
 				onScrollBeginDrag={hideVersionPane}
 				onMomentumScrollBegin={hideVersionPane}
-				renderItem = { ({item}) => 
-				<Pressable onPress={() => { onEditPost(item) }}>
-					<View style={styles.profilePost}>
-						{ item.cover_url.length > 0 ? (
-							<FastImage style={styles.profilePostCover} source={{ uri: item.cover_url }} />
-						) : (
-							<View style={styles.profilePostCover} />
-						)}
-						<View style={styles.profilePostContent}>
-							<Text style={styles.profilePostText} ellipsizeMode="tail" numberOfLines={4}>{item.display_text}</Text>
-							<Text style={styles.profilePostDate}>{item.posted_at}</Text>
-						</View>
-					</View>
-				</Pressable>
-				}
+				renderItem={({ item }) => <ProfilePostRow item={item} navigation={navigation} styles={styles} />}
 				keyExtractor = { item => item.id }
 			/>
 			<Animated.View

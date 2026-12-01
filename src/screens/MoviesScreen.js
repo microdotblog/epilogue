@@ -1,6 +1,6 @@
 import React, { useRef, useState } from "react";
-import { ActivityIndicator, Animated, FlatList, Image, Pressable, Text, TextInput, View } from "react-native";
-import { useScrollToTop } from "@react-navigation/native";
+import { ActivityIndicator, Animated, FlatList, Image, Keyboard, Platform, Pressable, Text, TextInput, useColorScheme, View } from "react-native";
+import { useFocusEffect, useScrollToTop } from "@react-navigation/native";
 import { InAppBrowser } from 'react-native-inappbrowser-reborn'
 import FastImage from "react-native-fast-image";
 
@@ -9,36 +9,74 @@ import { MOVIE_POSTER_HEIGHT, MOVIE_POSTER_WIDTH } from "../Styles";
 import { useEpilogueStyle } from "../hooks/useEpilogueStyle";
 import epilogueStorage from "../Storage";
 import { useProfileHeader } from "../ProfileHeaderButton";
+import { BookshelfPopupMenu, BookshelfPopupMenuTrigger } from "../BookshelfPopupMenu";
+import { Icon } from "../Icon";
+import { fetchWatchedPosts, loadProfilePostsContext } from "../ProfilePosts";
+import { ProfilePostRow } from "../ProfilePostRow";
+import { deleteProfilePostsCache, readProfilePostsCache, WATCHED_POSTS_CACHE, writeProfilePostsCache } from "../ProfilePostsCache";
+
+const movieViews = [
+	{ id: "movies", title: "Movies" },
+	{ id: "watched", title: "Watched" }
+];
 
 export function MoviesScreen({ navigation }) {
 	const styles = useEpilogueStyle();
 	useProfileHeader(navigation, styles);
+	const tint = useColorScheme() === "dark" ? "#FFFFFF" : "#000000";
+	const [ selectedView, setSelectedView ] = useState(movieViews[0]);
+	const isWatched = selectedView.id === "watched";
+	const menuRef = useRef(null);
+	const moviesListRef = useRef(null);
+
 	const [ movies, setMovies ] = useState([]);
 	const [ loading, setLoading ] = useState(true);
-	const [ searching, setSearching ] = useState(false);
+	const [ refreshing, setRefreshing ] = useState(false);
+	const searchTextRef = useRef("");
+	const submittedQueryRef = useRef("");
+	const hasLoadedMoviesRef = useRef(false);
+	const activeMoviesRequestRef = useRef(0);
+
+	const [ watchedPosts, setWatchedPosts ] = useState(null);
+	const [ watchedRefreshing, setWatchedRefreshing ] = useState(false);
+	const [ watchedError, setWatchedError ] = useState(false);
+	const watchedIdentityRef = useRef(null);
+	const watchedRequestRef = useRef(null);
+
 	const [ hideCredits, setHideCredits ] = useState(false);
 	const hideCreditsTimeout = useRef(null);
 	const creditsHeight = useRef(0);
 	const creditsAnimating = useRef(false);
 	const creditsTranslateY = useRef(new Animated.Value(0)).current;
-	const searchTextRef = useRef("");
-	const hasLoadedDiscoverRef = useRef(false);
-	const activeMoviesRequestRef = useRef(0);
-	const moviesListRef = useRef(null);
 
 	useScrollToTop(moviesListRef);
 
-	React.useEffect(() => {
-		const unsubscribe = navigation.addListener("focus", () => {
-			if (!hasLoadedDiscoverRef.current) {
-				fetchDiscover();
-			}
+	React.useLayoutEffect(() => {
+		navigation.setOptions({
+			headerTitle: () => (
+				<BookshelfPopupMenuTrigger accessibilityLabel={selectedView.title} accessibilityHint="Shows Movies and Watched" menuRef={menuRef}>
+					<View style={styles.navbarBookshelf}>
+						<Text style={[styles.navbarBookshelfTitle, { marginLeft: Platform.OS === "ios" ? 15 : 0, color: tint }]}>{selectedView.title}</Text>
+						<Icon name="popup-triangle" color={tint} size={10} style={styles.navbarBookshelfTriangle} />
+					</View>
+				</BookshelfPopupMenuTrigger>
+			)
 		});
-		return unsubscribe;
-	}, [navigation]);
+	}, [navigation, selectedView, styles, tint]);
+
+	useFocusEffect(React.useCallback(() => {
+		if (isWatched) {
+			loadWatchedPosts();
+			return () => watchedRequestRef.current?.abort();
+		}
+		if (!hasLoadedMoviesRef.current) {
+			loadMovies(submittedQueryRef.current);
+		}
+	}, [isWatched]));
 
 	React.useEffect(() => {
 		return () => {
+			activeMoviesRequestRef.current += 1;
 			if (hideCreditsTimeout.current) {
 				clearTimeout(hideCreditsTimeout.current);
 			}
@@ -46,136 +84,135 @@ export function MoviesScreen({ navigation }) {
 		};
 	}, [creditsTranslateY]);
 
+	function onSelectView(view) {
+		setSelectedView(view);
+		if (view.id === "watched") Keyboard.dismiss();
+	}
+
 	function onChangeSearch(text) {
 		searchTextRef.current = text;
-		if (text.length == 0) {
-			activeMoviesRequestRef.current += 1;
-			clearResults();
+		if (text.trim().length === 0 && submittedQueryRef.current) {
+			loadMovies("");
 		}
 	}
 
 	function onRunSearch() {
-		let s = searchTextRef.current.trim();
-		if (s.length <= 2) {
-			return;
+		const query = searchTextRef.current.trim();
+		if (query.length > 2) {
+			loadMovies(query);
 		}
-		fetchSearch(s);
 	}
 
-	function clearResults() {
-		setLoading(false);
-		setSearching(false);
-		setMovies([]);
-	}
+	async function loadMovies(query, refresh = false) {
+		submittedQueryRef.current = query;
+		const requestID = ++activeMoviesRequestRef.current;
+		setRefreshing(refresh);
+		setLoading(!refresh);
+		try {
+			const token = await epilogueStorage.get(keys.authToken);
+			const options = token ? { headers: { Authorization: "Bearer " + token } } : {};
+			const endpoint = query ? "search?" + new URLSearchParams({ q: query }).toString() : "discover";
+			const response = await fetch("https://micro.blog/movies/" + endpoint, options);
+			if (response.ok === false) throw new Error("Could not download movies");
+			const data = await response.json();
+			if (requestID !== activeMoviesRequestRef.current) return;
 
-	function fetchDiscover() {
-		const request_id = ++activeMoviesRequestRef.current;
-		setLoading(true);
-		setSearching(false);
-		epilogueStorage.get(keys.authToken).then(auth_token => {
-			var options = {};
-			if ((auth_token != null) && (auth_token.length > 0)) {
-				options.headers = {
-					"Authorization": "Bearer " + auth_token
+			const items = data.items || [];
+			setMovies(items.map((item, index) => {
+				const metadata = item._microblog || {};
+				const movie = {
+					title: item.title,
+					year: metadata.year,
+					director: metadata.director,
+					seasonsCount: metadata.seasons_count,
+					tmdbId: metadata.tmdb_id,
+					tmdbURL: metadata.tmdb_url,
+					letterboxdURL: metadata.letterboxd_url,
+					postText: metadata.post_text
 				};
-			}
-
-			fetch("https://micro.blog/movies/discover", options).then(response => response.json()).then(data => {
-				if (request_id != activeMoviesRequestRef.current) {
-					return;
-				}
-
-				if (searchTextRef.current.trim().length > 0) {
-					setLoading(false);
-					return;
-				}
-
-				const items = data.items || [];
-				const new_movies = items.map((item, index) => {
-					const metadata = item._microblog || {};
-					const first_author = (item.authors && item.authors.length > 0) ? item.authors[0] : {};
-					const author_metadata = first_author._microblog || {};
-					const post_url = metadata.link_url || item.url;
+				if (query) {
 					return {
-						id: item.id?.toString() || item.url || (item.title + "-" + index),
-						title: item.title,
-						image: metadata.poster_url || item.image,
-						largeImage: metadata.large_poster_url || metadata.poster_url || item.image,
-						url: post_url,
-						postURL: metadata.link_url,
-						author: first_author.name,
-						username: metadata.username || author_metadata.username,
-						avatar: metadata.user_avatar_url || first_author.avatar,
-						hostname: hostnameForURL(post_url),
-						year: metadata.year,
-						director: metadata.director,
-						seasonsCount: metadata.seasons_count,
-						tmdbId: metadata.tmdb_id,
-						tmdbURL: metadata.tmdb_url,
-						letterboxdURL: metadata.letterboxd_url,
-						postText: metadata.post_text,
-						overview: metadata.overview || item.content_text,
-						isDiscover: true
-					};
-				});
-				setMovies(new_movies);
-				hasLoadedDiscoverRef.current = true;
-				setLoading(false);
-			}).catch(() => {
-				if (request_id == activeMoviesRequestRef.current) {
-					hasLoadedDiscoverRef.current = false;
-					setLoading(false);
-				}
-			});
-		});
-	}
-
-	function fetchSearch(query) {
-		const request_id = ++activeMoviesRequestRef.current;
-		setSearching(true);
-		setLoading(true);
-		epilogueStorage.get(keys.authToken).then(auth_token => {
-			var options = {};
-			if ((auth_token != null) && (auth_token.length > 0)) {
-				options.headers = {
-					"Authorization": "Bearer " + auth_token
-				};
-			}
-			const params = new URLSearchParams({ q: query }).toString();
-			fetch("https://micro.blog/movies/search?" + params, options).then(response => response.json()).then(data => {
-				if ((request_id != activeMoviesRequestRef.current) || (searchTextRef.current.trim() != query)) {
-					return;
-				}
-
-				const items = data.items || [];
-				const new_movies = items.map((item, index) => {
-					const metadata = item._microblog || {};
-					return {
+						...movie,
 						id: item.id?.toString() || metadata.tmdb_id || (item.title + "-" + index),
-						title: item.title,
 						image: item.image,
 						largeImage: metadata.large_poster_url || item.image,
-						year: metadata.year,
-						director: metadata.director,
-						seasonsCount: metadata.seasons_count,
-						tmdbId: metadata.tmdb_id,
-						tmdbURL: metadata.tmdb_url,
-						letterboxdURL: metadata.letterboxd_url,
-						postText: metadata.post_text,
 						overview: metadata.overview,
 						isDiscover: false
 					};
-				});
-				setMovies(new_movies);
-				setLoading(false);
-				setSearching(false);
-			}).catch(() => {
-				if (request_id == activeMoviesRequestRef.current) {
-					setLoading(false);
-					setSearching(false);
 				}
-			});
-		});
+				const author = item.authors?.[0] || {};
+				const postURL = metadata.link_url || item.url;
+				return {
+					...movie,
+					id: item.id?.toString() || item.url || (item.title + "-" + index),
+					image: metadata.poster_url || item.image,
+					largeImage: metadata.large_poster_url || metadata.poster_url || item.image,
+					url: postURL,
+					postURL: metadata.link_url,
+					author: author.name,
+					username: metadata.username || author._microblog?.username,
+					avatar: metadata.user_avatar_url || author.avatar,
+					hostname: hostnameForURL(postURL),
+					overview: metadata.overview || item.content_text,
+					isDiscover: true
+				};
+			}));
+			hasLoadedMoviesRef.current = true;
+		}
+		catch {
+			if (requestID === activeMoviesRequestRef.current) {
+				hasLoadedMoviesRef.current = false;
+				if (!refresh) setMovies([]);
+			}
+		}
+		finally {
+			if (requestID === activeMoviesRequestRef.current) {
+				setLoading(false);
+				setRefreshing(false);
+			}
+		}
+	}
+
+	async function loadWatchedPosts(refresh = false) {
+		watchedRequestRef.current?.abort();
+		const request = new AbortController();
+		watchedRequestRef.current = request;
+		setWatchedError(false);
+		setWatchedRefreshing(refresh);
+		try {
+			const context = await loadProfilePostsContext();
+			if (request.signal.aborted) return;
+			const identity = JSON.stringify(context.cacheIdentity);
+			if (identity !== watchedIdentityRef.current) {
+				watchedIdentityRef.current = identity;
+				setWatchedPosts(null);
+			}
+			if (refresh) {
+				await deleteProfilePostsCache(context.cacheIdentity, WATCHED_POSTS_CACHE);
+			}
+			else {
+				const cached = await readProfilePostsCache(context.cacheIdentity, WATCHED_POSTS_CACHE);
+				if (request.signal.aborted) return;
+				if (cached !== null) {
+					setWatchedPosts(cached);
+					return;
+				}
+				setWatchedRefreshing(true);
+			}
+			if (request.signal.aborted) return;
+			if (!context.token) throw new Error("Missing sign-in token");
+
+			const posts = await fetchWatchedPosts(context, request.signal);
+			if (request.signal.aborted) return;
+			setWatchedPosts(posts);
+			await writeProfilePostsCache(context.cacheIdentity, posts, WATCHED_POSTS_CACHE);
+		}
+		catch {
+			if (!request.signal.aborted) setWatchedError(true);
+		}
+		finally {
+			if (!request.signal.aborted) setWatchedRefreshing(false);
+		}
 	}
 
 	function onSelectMovie(item) {
@@ -276,36 +313,44 @@ export function MoviesScreen({ navigation }) {
 		);
 	};
 
+	const showSpinner = isWatched ? watchedPosts === null && !watchedError : loading;
+
 	return (
 		<View style={[styles.discoverView, { overflow: "hidden" }]}>
-			<TextInput style={styles.searchField} onChangeText={onChangeSearch} onEndEditing={onRunSearch} onFocus={() => {
-				if (hideCreditsTimeout.current) {
-					clearTimeout(hideCreditsTimeout.current);
-				}
-				hideCreditsTimeout.current = setTimeout(hideCreditsPane, 1000);
-			}} returnKeyType="search" placeholder="Search for movies or TV shows" placeholderTextColor="#6d6d72" clearButtonMode="always" />
-			<View style={{ flex: 1 }}>
-				{loading ? (
-					<View style={{ flex: 1, justifyContent: "center", alignItems: "center" }}>
-						<ActivityIndicator size="small" />
-					</View>
-				) : (
-					<FlatList
-						contentInsetAdjustmentBehavior="automatic"
-						ref={moviesListRef}
-						data={movies}
-						keyExtractor={(item, index) => item.id ?? index.toString()}
-						renderItem={renderMovie}
-						onScrollBeginDrag={hideCreditsPane}
-						ListEmptyComponent={() => (
-							<View style={{ padding: 20 }}>
-								<Text style={{ textAlign: "center", color: "#5f5f5f" }}>{searching ? "Searching..." : ""}</Text>
-							</View>
-						)}
-					/>
-				)}
-			</View>
-			{hideCredits ? null : (
+			{!isWatched && (
+				<TextInput style={styles.searchField} defaultValue={searchTextRef.current} onChangeText={onChangeSearch} onEndEditing={onRunSearch} onFocus={() => {
+					if (hideCreditsTimeout.current) {
+						clearTimeout(hideCreditsTimeout.current);
+					}
+					hideCreditsTimeout.current = setTimeout(hideCreditsPane, 1000);
+				}} returnKeyType="search" placeholder="Search for movies or TV shows" placeholderTextColor="#6d6d72" clearButtonMode="always" />
+			)}
+			{showSpinner ? (
+				<View style={{ flex: 1, justifyContent: "center", alignItems: "center" }}>
+					<ActivityIndicator size="small" />
+				</View>
+			) : (
+				<FlatList
+					key={selectedView.id}
+					contentInsetAdjustmentBehavior="automatic"
+					contentContainerStyle={{ flexGrow: 1 }}
+					ref={moviesListRef}
+					data={isWatched ? watchedPosts : movies}
+					keyExtractor={(item, index) => item.id ?? index.toString()}
+					renderItem={isWatched
+						? ({ item }) => <ProfilePostRow item={item} navigation={navigation} styles={styles} />
+						: renderMovie}
+					refreshing={isWatched ? watchedRefreshing : refreshing}
+					onRefresh={isWatched ? () => loadWatchedPosts(true) : () => loadMovies(submittedQueryRef.current, true)}
+					onScrollBeginDrag={isWatched ? undefined : hideCreditsPane}
+					ListEmptyComponent={isWatched ? (
+						<Text style={[styles.profilePostText, { padding: 20, textAlign: "center" }]}>
+							{watchedError ? "Couldn’t load watched posts." : "No watched posts yet."}
+						</Text>
+					) : null}
+				/>
+			)}
+			{!isWatched && !hideCredits && (
 				<Animated.View
 					onLayout={(event) => {
 						creditsHeight.current = event.nativeEvent.layout.height;
@@ -316,6 +361,13 @@ export function MoviesScreen({ navigation }) {
 					<Text style={styles.moviesCreditText}>Micro.blog and Epilogue use TMDB but are not endorsed, certified, or otherwise approved by TMDB.</Text>
 				</Animated.View>
 			)}
+			<BookshelfPopupMenu
+				ref={menuRef}
+				bookshelves={movieViews}
+				selectedBookshelfID={selectedView.id}
+				onSelect={onSelectView}
+				dismissLabel="Close Movies menu"
+			/>
 		</View>
-	)
+	);
 }

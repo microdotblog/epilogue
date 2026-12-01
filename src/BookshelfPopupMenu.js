@@ -66,7 +66,7 @@ export function bookshelfIndexAtPoint(point, menuFrame, bookshelfCount, scrollOf
 	return index >= 0 && index < bookshelfCount ? index : null;
 }
 
-export function BookshelfPopupMenuTrigger({ accessibilityLabel, children, menuRef }) {
+export function BookshelfPopupMenuTrigger({ accessibilityLabel, accessibilityHint = "Shows your bookshelves", children, menuRef }) {
 	const anchorRef = useRef(null);
 	const dragSessionRef = useRef({
 		active: false,
@@ -177,7 +177,7 @@ export function BookshelfPopupMenuTrigger({ accessibilityLabel, children, menuRe
 			<View
 				accessible={true}
 				accessibilityActions={[{ name: "activate" }]}
-				accessibilityHint="Shows your bookshelves"
+				accessibilityHint={accessibilityHint}
 				accessibilityLabel={accessibilityLabel}
 				accessibilityRole="button"
 				collapsable={false}
@@ -197,7 +197,7 @@ export function BookshelfPopupMenuTrigger({ accessibilityLabel, children, menuRe
 	);
 }
 
-export const BookshelfPopupMenu = forwardRef(function BookshelfPopupMenu({ bookshelves = [], onSelect, selectedBookshelfID }, ref) {
+export const BookshelfPopupMenu = forwardRef(function BookshelfPopupMenu({ bookshelves = [], onSelect, selectedBookshelfID, dismissLabel = "close bookshelf menu" }, ref) {
 	const is_dark = useColorScheme() == "dark";
 	const insets = useSafeAreaInsets();
 	const animation = useRef(new Animated.Value(0)).current;
@@ -468,7 +468,7 @@ export const BookshelfPopupMenu = forwardRef(function BookshelfPopupMenu({ books
 		>
 			{isVisible && menuFrame != null ? (
 				<>
-					<Pressable accessibilityLabel="close bookshelf menu" onPress={() => dismissMenu()} style={StyleSheet.absoluteFill} testID="bookshelf-menu-overlay" />
+					<Pressable accessibilityLabel={dismissLabel} onPress={() => dismissMenu()} style={StyleSheet.absoluteFill} testID="bookshelf-menu-overlay" />
 					<Animated.View
 						style={[
 							menuStyles.pane,

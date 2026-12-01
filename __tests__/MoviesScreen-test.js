@@ -1,15 +1,52 @@
 import React from "react";
 import { FlatList, TextInput } from "react-native";
 import { InAppBrowser } from "react-native-inappbrowser-reborn";
+import RNFS from "react-native-fs";
 import renderer from "react-test-renderer";
+import { BookshelfPopupMenu } from "../src/BookshelfPopupMenu";
+import HighlightingText from "../src/components/text/highlighting_text";
+import { keys } from "../src/Constants";
+import { ProfilePostRow } from "../src/ProfilePostRow";
 import { MoviesScreen } from "../src/screens/MoviesScreen";
+import { PostScreen } from "../src/screens/PostScreen";
+import epilogueStorage from "../src/Storage";
 
-jest.mock("@react-navigation/native", () => ({ useScrollToTop: jest.fn() }));
+let mockFocus;
+let mockBlur;
+jest.mock("@react-navigation/native", () => ({
+	useFocusEffect: callback => {
+		const React = require("react");
+		React.useEffect(() => {
+			mockFocus = () => { mockBlur = callback(); };
+			mockFocus();
+			return () => mockBlur?.();
+		}, [callback]);
+	},
+	useScrollToTop: jest.fn()
+}));
 jest.mock("../src/ProfileHeaderButton", () => ({ useProfileHeader: jest.fn() }));
-jest.mock("../src/Storage", () => ({ get: jest.fn(async () => "test-token") }));
+jest.mock("@react-navigation/elements", () => ({ useHeaderHeight: () => 0 }));
+jest.mock("../src/Storage", () => ({ get: jest.fn(), set: jest.fn() }));
+jest.mock("react-native-safe-area-context", () => ({
+	useSafeAreaInsets: () => ({ top: 0, left: 0, right: 0, bottom: 0 })
+}));
 
 const originalFetch = global.fetch;
+const identity = ["reader", "https://micro.blog/micropub", "https://example.com/"];
 let screen;
+
+beforeEach(() => {
+	const settings = {
+		[keys.currentUsername]: identity[0],
+		[keys.micropubURL]: identity[1],
+		[keys.currentBlogID]: identity[2],
+		[keys.currentBlogName]: "Example",
+		[keys.authToken]: "test-token",
+		[keys.micropubToken]: "micropub-token"
+	};
+	epilogueStorage.get.mockImplementation(async key => settings[key]);
+	epilogueStorage.set.mockImplementation(async (key, value) => { settings[key] = value; });
+});
 
 afterEach(async () => {
 	await renderer.act(async () => screen?.unmount());
@@ -32,10 +69,8 @@ it("opens blogged movies in the shared detail screen and keeps external listings
 			{ id: 2, title: "A film", url: externalURL, _microblog: { letterboxd_url: externalURL } }
 		]
 	}) }));
-	let focus;
-	const navigation = { navigate: jest.fn(), addListener: (event, handler) => { focus = handler; return () => {}; } };
+	const navigation = { navigate: jest.fn(), setOptions: jest.fn() };
 	await renderer.act(async () => { screen = renderer.create(<MoviesScreen navigation={navigation} />); });
-	await renderer.act(async () => focus());
 	const list = screen.root.findByType(FlatList).props;
 	list.renderItem({ item: list.data[0] }).props.onPress();
 	expect(navigation.navigate).toHaveBeenCalledWith("PostDetails", {
@@ -55,8 +90,107 @@ it("opens blogged movies in the shared detail screen and keeps external listings
 	input.props.onChangeText("movie");
 	await renderer.act(async () => input.props.onEndEditing());
 	const search = screen.root.findByType(FlatList).props;
+	await renderer.act(async () => search.onRefresh());
+	expect(global.fetch).toHaveBeenLastCalledWith("https://micro.blog/movies/search?q=movie", {
+		headers: { Authorization: "Bearer test-token" }
+	});
 	search.renderItem({ item: search.data[0] }).props.onPress();
 	expect(navigation.navigate).toHaveBeenLastCalledWith("MovieDetails", { movie: expect.objectContaining({ id: "movie-1", tmdbURL, postText }) });
 	search.renderItem({ item: search.data[1] }).props.onPress();
 	expect(navigation.navigate).toHaveBeenLastCalledWith("TVSeasons", { movie: expect.objectContaining({ id: "tv-1" }) });
+});
+
+it("switches between discovery and watched posts and refetches watched posts after invalidation", async () => {
+	const files = new Map();
+	RNFS.readFile.mockImplementation(async path => files.get(path));
+	RNFS.writeFile.mockImplementation(async (path, data) => { files.set(path, data); });
+	RNFS.unlink.mockImplementation(async path => { files.delete(path); });
+
+	const post = (id, text, date) => ({
+		properties: {
+			uid: [id],
+			content: [text],
+			published: [`2026-11-${date}T12:00:00Z`],
+			url: [`https://example.com/${id}`],
+			"microblog-thumbnail": ["https://example.com/poster.jpg"]
+		}
+	});
+	const tmdbPost = post(1, "Watched: [Arrival](https://themoviedb.org/movie/1) 🎬", "01");
+	const letterboxdPost = post(2, "Watched: [Jaws](https://letterboxd.com/film/jaws/)", "02");
+	let reviews = [tmdbPost, letterboxdPost];
+	const discovery = { id: "discover", title: "Discover a film" };
+	global.fetch = jest.fn(async (url, options) => {
+		if (url.includes("/movies/discover")) return { json: async () => ({ items: [discovery] }) };
+		if (options.method === "POST") {
+			const fields = JSON.parse(options.body);
+			reviews = reviews.filter(post => post.properties.url[0] !== fields.url);
+			return { ok: true };
+		}
+		expect(url).toContain("mp-destination=https%3A%2F%2Fexample.com%2F");
+		expect(options.headers.Authorization).toBe("Bearer micropub-token");
+		const filter = url.match(/filter=([^&]+)/)[1];
+		const offset = Number(url.match(/offset=(\d+)/)[1]);
+		const items = reviews.filter(item => item.properties.content[0].includes(filter)).slice(offset, offset + 1);
+		return { json: async () => ({ items }) };
+	});
+
+	const navigation = { navigate: jest.fn(), setOptions: jest.fn() };
+	await renderer.act(async () => { screen = renderer.create(<MoviesScreen navigation={navigation} />); });
+	const menu = () => screen.root.findByType(BookshelfPopupMenu).props;
+	const title = () => navigation.setOptions.mock.calls.at(-1)[0].headerTitle().props.accessibilityLabel;
+	const list = () => screen.root.findByType(FlatList).props;
+	const select = async index => {
+		await renderer.act(async () => menu().onSelect(menu().bookshelves[index]));
+	};
+	expect(title()).toBe("Movies");
+	expect(menu().bookshelves.map(item => item.title)).toEqual(["Movies", "Watched"]);
+	expect(list().data.map(item => item.id)).toEqual(["discover"]);
+
+	await select(1);
+	expect(title()).toBe("Watched");
+	expect(menu().selectedBookshelfID).toBe("watched");
+	expect(screen.root.findAllByType(TextInput)).toHaveLength(0);
+	expect(list().data.map(item => item.id)).toEqual(["2", "1"]);
+	expect(list().data[1]).toMatchObject({ display_text: "Watched: Arrival ", cover_url: "https://example.com/poster.jpg" });
+	expect(files.has("/tmp/cache/ProfilePosts/WatchedPosts-example.com.json")).toBe(true);
+	expect(screen.root.findAllByType(ProfilePostRow)[0].props.item.id).toBe("2");
+	const fetchCount = global.fetch.mock.calls.length;
+	await select(0);
+	expect(list().data.map(item => item.id)).toEqual(["discover"]);
+	await select(1);
+	expect(list().data.map(item => item.id)).toEqual(["2", "1"]);
+	expect(global.fetch).toHaveBeenCalledTimes(fetchCount);
+
+	reviews = [tmdbPost];
+	await renderer.act(async () => list().onRefresh());
+	expect(list().data.map(item => item.id)).toEqual(["1"]);
+	expect(RNFS.unlink).toHaveBeenCalledWith("/tmp/cache/ProfilePosts/WatchedPosts-example.com.json");
+
+	const row = screen.root.findByType(ProfilePostRow);
+	const button = row.findAllByProps({ accessibilityRole: "button" }).find(node => node.props.onPress);
+	await renderer.act(async () => button.props.onPress());
+	expect(navigation.navigate).toHaveBeenCalledWith("Post", { books: [] });
+	mockBlur();
+
+	const editorNav = { ...navigation, isFocused: () => true, addListener: () => () => {}, goBack: jest.fn() };
+	let editor;
+	try {
+		await renderer.act(async () => {
+			editor = renderer.create(<PostScreen navigation={editorNav} route={{ params: { books: [] } }} />);
+		});
+		const text = editor.root.findByType(HighlightingText);
+		expect(text.props.value).toBe(tmdbPost.properties.content[0]);
+		jest.spyOn(text.instance, "getText").mockResolvedValue("Updated without the movie link.");
+		const submit = editorNav.setOptions.mock.calls.at(-1)[0].headerRight();
+		expect(submit.props.children.props.children).toBe("Update");
+		await renderer.act(async () => submit.props.onPress());
+		expect(editorNav.goBack).toHaveBeenCalled();
+		expect(files.has("/tmp/cache/ProfilePosts/WatchedPosts-example.com.json")).toBe(false);
+	} finally {
+		await renderer.act(async () => editor?.unmount());
+	}
+
+	await renderer.act(async () => mockFocus());
+	expect(list().data).toEqual([]);
+	expect(list().ListEmptyComponent.props.children).toBe("No watched posts yet.");
 });

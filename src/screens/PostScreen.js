@@ -8,7 +8,8 @@ import { BOOK_COVER_HEIGHT, BOOK_COVER_WIDTH } from "../Styles";
 import { useEpilogueStyle } from '../hooks/useEpilogueStyle';
 import epilogueStorage from "../Storage";
 import { Icon } from "../Icon";
-import { deleteProfilePostsCache } from "../ProfilePostsCache";
+import { moviePostSources } from "../ProfilePosts";
+import { deleteProfilePostsCache, WATCHED_POSTS_CACHE } from "../ProfilePostsCache";
 import HighlightingText from "../components/text/highlighting_text";
 
 export function PostScreen({ route, navigation }) {
@@ -246,7 +247,9 @@ export function PostScreen({ route, navigation }) {
 									}
 
 									// if we're editing a post, need to send as JSON
-									if (post_url != undefined) {
+									const isEditing = post_url != undefined;
+									const fullText = `${current_text ?? ""}${current_extra ?? ""}`;
+									if (isEditing) {
 										var fields = {
 											action: "update",
 											url: post_url,
@@ -276,12 +279,7 @@ export function PostScreen({ route, navigation }) {
 											form.append("name", current_title);
 										}
 									
-										if (current_extra != undefined) {
-											form.append("content", current_text + current_extra);
-										}
-										else {
-											form.append("content", current_text);
-										}
+										form.append("content", fullText);
 									
 										if (blog_id.length > 0) {
 											form.append("mp-destination", blog_id);
@@ -312,10 +310,14 @@ export function PostScreen({ route, navigation }) {
 										else {
 											return fetch(use_url, options).then(async response => {
 												if (!response.ok) throw new Error("Could not send post");
-												if (post_url != undefined) {
-													// An edited older post may fall outside the next incremental refresh.
+												if (isEditing || moviePostSources.some(source => fullText.includes(source.filter))) {
 													const username = await epilogueStorage.get(keys.currentUsername);
-													await deleteProfilePostsCache([username || "", use_url, blog_id || ""]);
+													const cacheIdentity = [username || "", use_url, blog_id || ""];
+													await deleteProfilePostsCache(cacheIdentity, WATCHED_POSTS_CACHE);
+													if (isEditing) {
+														// An edited older post may fall outside the next incremental refresh.
+														await deleteProfilePostsCache(cacheIdentity);
+													}
 												}
 												navigation.goBack();
 											});
