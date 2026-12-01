@@ -7,6 +7,7 @@ import FastImage from "react-native-fast-image";
 import { BookshelfPopupMenu, BookshelfPopupMenuTrigger } from "../BookshelfPopupMenu";
 import { keys, errors, libbyConnectedEvent } from "../Constants";
 import { useEpilogueStyle } from '../hooks/useEpilogueStyle';
+import { useShareSheet } from "../hooks/useShareSheet";
 import epilogueStorage from "../Storage";
 import { Icon } from "../Icon";
 import { Book } from "../models/Book";
@@ -41,9 +42,14 @@ function resolveBookshelfFromItems(items, preferred_bookshelf) {
 }
 
 const isLibraryBookshelf = shelf => shelf.type === "loans" || shelf.type === "holds";
+const bookshelfRowActions = [
+	{ id: "share", title: "Share", systemIcon: "square.and.arrow.up" },
+	{ id: "remove", title: "Remove", systemIcon: "trash", destructive: true, attributes: { destructive: true } }
+];
 
 export function HomeScreen({ navigation }) {
 	const styles = useEpilogueStyle()
+	const { share, blocksTouches } = useShareSheet();
 	useProfileHeader(navigation, styles);
 	const sidebarVisible = React.useContext(SidebarVisibleContext);
 	const publishSidebarBookshelves = React.useContext(SidebarBookshelvesContext);
@@ -667,7 +673,19 @@ export function HomeScreen({ navigation }) {
 			return fallback_ids;
 		});
 	}
-  
+
+	async function shareBook(book) {
+		const isbn = String(book.isbn ?? "").trim();
+		const url = isbn ? "https://micro.blog/books/" + encodeURIComponent(isbn) : "";
+		const title = book.author ? book.title + " by " + book.author : book.title;
+		try {
+			await share(Platform.OS === "ios" && url ? { url } : { message: url || title });
+		}
+		catch {
+			Alert.alert("Couldn’t share book", "Please try again.");
+		}
+	}
+
 	function removeFromBookshelf(bookID, bookshelfID = null) {
 		epilogueStorage.get(keys.currentBookshelf).then(current_bookshelf => {
 			const target_bookshelf_id = bookshelfID || current_bookshelf.id;
@@ -720,45 +738,56 @@ export function HomeScreen({ navigation }) {
 		});
 	}
 
+	function renderBookRow({ item }) {
+		if (item.is_new_book_row) {
+			return (
+				<View style={styles.bookSearchEmptyRow}>
+					<Text style={styles.bookSearchEmptyText}>Can't find a book? Try searching for its ISBN or add a new book.</Text>
+					<Pressable style={styles.micropubButton} onPress={() => onAddBookInfoPressed(item.searchText)}>
+						<Text style={styles.micropubButtonTitle}>New Book</Text>
+					</Pressable>
+				</View>
+			);
+		}
+
+		const removeBook = () => removeFromBookshelf(item.id, item.bookshelf_id);
+		return (
+			<SwipeableRemoveRow
+				onPress={() => onShowBookPressed(item)}
+				pressedStyle={styles.bookListItemPressed}
+				pressDelay={100}
+				onRemove={removeBook}
+				accessibilityLabel="Remove from bookshelf"
+				menuActions={item.is_search || item.is_bookshelf_match ? undefined : bookshelfRowActions}
+				onMenuAction={action => {
+					if (action === "share") return shareBook(item);
+					if (action === "remove") return removeBook();
+				}}
+				styles={styles}
+			>
+				<View style={styles.item}>
+					<FastImage style={styles.bookCover} source={{ uri: item.image.replace("http://", "https://") }} />
+					<View style={styles.bookItem}>
+						<Text style={styles.bookTitle} ellipsizeMode="tail" numberOfLines={2}>{item.title}</Text>
+						<Text style={styles.bookAuthor}>{item.author}</Text>
+						{item.is_bookshelf_match &&
+							<Text style={styles.bookSecondary}>📚 {item.bookshelf_name}</Text>
+						}
+					</View>
+				</View>
+			</SwipeableRemoveRow>
+		);
+	}
+
 	return (
-		<View style={styles.container}>
+		<View style={styles.container} pointerEvents={blocksTouches ? "box-only" : "auto"}>
 			<BookSearchField styles={styles} navigation={navigation} onBook={onShowBookPressed} onManualEntry={onAddBookInfoPressed}
 				onChangeText={onChangeSearch} onEndEditing={onRunSearch} ref={searchFieldRef} />
 			<FlatList
 				contentInsetAdjustmentBehavior="automatic"
 				ref={booksListRef}
 				data = {books}
-				renderItem = { ({item}) => 
-				item.is_new_book_row ? (
-					<View style={styles.bookSearchEmptyRow}>
-						<Text style={styles.bookSearchEmptyText}>Can't find a book? Try searching for its ISBN or add a new book.</Text>
-						<Pressable style={styles.micropubButton} onPress={() => { onAddBookInfoPressed(item.searchText); }}>
-							<Text style={styles.micropubButtonTitle}>New Book</Text>
-						</Pressable>
-					</View>
-				) : (
-				<SwipeableRemoveRow onRemove={() => removeFromBookshelf(item.id, item.bookshelf_id)} accessibilityLabel="Remove from bookshelf" styles={styles}>
-					<Pressable
-						onPress={() => {
-							onShowBookPressed(item);
-						}}
-						style={({ pressed }) => pressed ? styles.bookListItemPressed : null}
-						unstable_pressDelay={100}
-					>
-						<View style={styles.item}>
-							<FastImage style={styles.bookCover} source={{ uri: item.image.replace("http://", "https://") }} />
-							<View style={styles.bookItem}>
-								<Text style={styles.bookTitle} ellipsizeMode="tail" numberOfLines={2}>{item.title}</Text>
-								<Text style={styles.bookAuthor}>{item.author}</Text>
-								{ item.is_bookshelf_match &&
-									<Text style={styles.bookSecondary}>📚 {item.bookshelf_name}</Text>
-								}
-							</View>
-						</View>
-					</Pressable>
-				</SwipeableRemoveRow>
-				)
-				}
+				renderItem={renderBookRow}
 				keyExtractor = { item => item.list_id || item.id }
 			/>
 			{!sidebarVisible && <BookshelfPopupMenu

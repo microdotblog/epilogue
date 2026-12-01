@@ -1,12 +1,15 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { MenuView } from "@react-native-menu/menu";
 import React from "react";
-import { DeviceEventEmitter, FlatList, Linking, View } from "react-native";
+import { DeviceEventEmitter, FlatList, Linking, Platform, Share, StyleSheet, View } from "react-native";
 import renderer from "react-test-renderer";
 
 import { cacheBookshelfDataForID, refreshAllBookshelfCachesInBackground } from "../src/BookshelfCache";
 import { keys, libbyConnectedEvent } from "../src/Constants";
 import { HomeScreen } from "../src/screens/HomeScreen";
 import { BookSearchField } from "../src/BookSearchField";
+import { ContextMenu } from "../src/ContextMenu";
+import { SwipeableRemoveRow } from "../src/SwipeableRemoveRow";
 import { SidebarBookshelvesContext, SidebarVisibleContext } from "../src/navigation/SidebarContext";
 
 jest.mock("@react-navigation/native", () => ({
@@ -254,6 +257,85 @@ it("does not persist a selected bookshelf until its books load", async () => {
 		await renderer.act(async () => {
 			screen?.unmount();
 		});
+	}
+});
+
+it("shares or removes a book from the regular Bookshelves row menu", async () => {
+	const shelf = { id: "A", title: "Currently reading", books_count: "1 book", type: "reading" };
+	const book = {
+		id: "42", title: "Matilda", image: "https://example.com/cover.jpg",
+		authors: [{ name: "Roald Dahl" }], _microblog: { isbn: "9780140328721" }
+	};
+	await seedHomeStorage([shelf], shelf);
+	const previousFetch = global.fetch;
+	let inShelf = true;
+	global.fetch = jest.fn(async (url, options) => {
+		if (options?.method === "DELETE") inShelf = false;
+		return { json: async () => ({ items: inShelf ? [book] : [] }) };
+	});
+	let dismissShare;
+	const share = jest.spyOn(Share, "share").mockImplementation(() => new Promise(resolve => { dismissShare = resolve; }));
+	const { navigation } = navigationHarness();
+	let screen;
+	try {
+		await renderer.act(async () => { screen = createHomeScreen(navigation); });
+		await renderer.act(async () => {
+			screen.root.findByProps({ testID: "bookshelf-popup" }).props.onSelect(shelf);
+			await flushAsyncWork();
+		});
+		const menu = screen.root.findByType(ContextMenu);
+		expect(menu.props.actions.map(action => action.title)).toEqual(["Share", "Remove"]);
+		expect(menu.props.actions[1].destructive).toBe(true);
+		const rowStyle = menu.props.children.props.style;
+		expect(rowStyle({ pressed: false })).toBeUndefined();
+		const pressedColor = StyleSheet.flatten(rowStyle({ pressed: true })).backgroundColor;
+		expect(menu.props.previewBackgroundColor).toBe(pressedColor);
+		const list = screen.root.findByType(FlatList).props;
+		for (const searchFlags of [{ is_search: true }, { is_bookshelf_match: true }]) {
+			expect(list.renderItem({ item: { ...list.data[0], ...searchFlags } }).props.menuActions).toBeUndefined();
+		}
+
+		await renderer.act(async () => { menu.props.onPress({ nativeEvent: { index: 0 } }); });
+		expect(share).toHaveBeenCalledWith({ url: "https://micro.blog/books/9780140328721" });
+		expect(screen.root.findAllByProps({ pointerEvents: "box-only" })).not.toHaveLength(0);
+		await renderer.act(async () => dismissShare({ action: Share.dismissedAction }));
+		expect(screen.root.findAllByProps({ pointerEvents: "box-only" })).toHaveLength(0);
+
+		await renderer.act(async () => {
+			menu.props.onPress({ nativeEvent: { index: 1 } });
+			await flushAsyncWork();
+		});
+		expect(global.fetch).toHaveBeenCalledWith("https://micro.blog/books/bookshelves/A/remove/42", {
+			method: "DELETE", headers: { Authorization: "Bearer old-token" }
+		});
+		expect(screen.root.findByType(FlatList).props.data).toEqual([]);
+		expect(navigation.navigate).not.toHaveBeenCalled();
+	} finally {
+		await renderer.act(async () => screen?.unmount());
+		global.fetch = previousFetch;
+		share.mockRestore();
+	}
+});
+
+it("keeps the Android bookshelf row highlighted until its menu closes", async () => {
+	const previousOS = Platform.OS;
+	const pressedStyle = { backgroundColor: "gray" };
+	let row;
+	try {
+		Platform.OS = "android";
+		await renderer.act(async () => {
+			row = renderer.create(<SwipeableRemoveRow pressedStyle={pressedStyle} styles={{}} menuActions={[{ id: "share", title: "Share" }]} />);
+		});
+		const button = row.root.find(node => node.props.accessibilityRole === "button" && typeof node.props.style === "function");
+		const menu = row.root.findByType(MenuView);
+		expect(button.props.style({ pressed: true })).toEqual(pressedStyle);
+		await renderer.act(async () => menu.props.onOpenMenu());
+		expect(button.props.style({ pressed: false })).toEqual(pressedStyle);
+		await renderer.act(async () => menu.props.onCloseMenu());
+		expect(button.props.style({ pressed: false })).toBeUndefined();
+	} finally {
+		await renderer.act(async () => row?.unmount());
+		Platform.OS = previousOS;
 	}
 });
 
