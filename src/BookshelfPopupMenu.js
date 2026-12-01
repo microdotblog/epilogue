@@ -11,7 +11,7 @@ const menuMargin = 12;
 const menuTopMargin = 5;
 const menuOffset = 6;
 const menuDismissAnimationDuration = 120;
-const dragActivationDelay = 160;
+const dragActivationDelay = 60;
 
 export function bookshelfMenuCornerRadius(platformOS = Platform.OS, platformVersion = Platform.Version) {
 	const major_version = Number.parseInt(String(platformVersion).split(".")[0], 10);
@@ -181,17 +181,18 @@ export function BookshelfPopupMenuTrigger({ accessibilityLabel, accessibilityHin
 				accessibilityLabel={accessibilityLabel}
 				accessibilityRole="button"
 				collapsable={false}
-				hitSlop={8}
 				onAccessibilityAction={event => {
 					if (event.nativeEvent.actionName == "activate") {
 						openForTap();
 					}
 				}}
 				onAccessibilityTap={openForTap}
-				ref={anchorRef}
+				style={menuStyles.trigger}
 				testID="bookshelf-menu-trigger"
 			>
-				{children}
+				<View collapsable={false} ref={anchorRef}>
+					{children}
+				</View>
 			</View>
 		</GestureDetector>
 	);
@@ -550,6 +551,10 @@ function bookshelfMenuColors(isDark) {
 }
 
 const menuStyles = StyleSheet.create({
+	trigger: {
+		paddingHorizontal: 16,
+		paddingVertical: menuOffset
+	},
 	layer: {
 		...StyleSheet.absoluteFill,
 		elevation: 100,
