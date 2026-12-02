@@ -73,6 +73,7 @@
     "@react-native-cookies/cookies@6.2.1": "patches/@react-native-cookies%2Fcookies@6.2.1.patch",
     "@react-navigation/bottom-tabs@7.18.3": "patches/@react-navigation%2Fbottom-tabs@7.18.3.patch",
     "react-native-context-menu-view@1.21.0": "patches/react-native-context-menu-view@1.21.0.patch",
+    "@react-native-menu/menu@2.0.0": "patches/@react-native-menu%2Fmenu@2.0.0.patch",
   },
   "overrides": {
     "shell-quote": "1.9.0",

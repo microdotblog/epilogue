@@ -1,9 +1,13 @@
-import { StyleSheet } from "react-native";
+import { Platform, StyleSheet } from "react-native";
 
 export const BOOK_COVER_WIDTH = 50;
 export const BOOK_COVER_HEIGHT = 70;
 export const MOVIE_POSTER_WIDTH = 50;
 export const MOVIE_POSTER_HEIGHT = 70;
+
+const navbarTitleFontSize = 16;
+const androidNavbarLeadingButtonWidth = 44;
+export const androidNavbarTitleStyle = Platform.select({ android: { fontSize: navbarTitleFontSize } });
 
 export const light = StyleSheet.create({
 	container: {
@@ -25,6 +29,10 @@ export const light = StyleSheet.create({
 	profileHeaderButtonIOS: {
 		marginLeft: -8
 	},
+	profileHeaderButtonAndroid: {
+		width: androidNavbarLeadingButtonWidth,
+		paddingEnd: 12
+	},
 	profileHeaderIcon: {
 		width: 28,
 		height: 28,
@@ -44,7 +52,7 @@ export const light = StyleSheet.create({
 	navbarBookshelfTitle: {
 		color: "#000",
 		marginLeft: 0,
-		fontSize: 16,
+		fontSize: navbarTitleFontSize,
 		fontWeight: "bold"
 	},
 	item: {
@@ -284,6 +292,11 @@ export const light = StyleSheet.create({
 		width: 22,
 		height: 22,
 		tintColor: "#000000"
+	},
+	navbarCloseButtonAndroid: {
+		width: androidNavbarLeadingButtonWidth,
+		minHeight: 44,
+		justifyContent: "center"
 	},
 	navbarSubmit: {
 		marginTop: 4,

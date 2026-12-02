@@ -1,6 +1,7 @@
 import React from "react";
 import { Platform, Pressable, Text } from "react-native";
 import { Icon } from "../Icon";
+import { NavbarLeadingButton } from "./NavbarLeadingButton";
 import { BookDetailsScreen } from "../screens/BookDetailsScreen";
 import { OpenEditionsScreen } from "../screens/OpenEditionsScreen";
 import { OpenDetailsScreen } from "../screens/OpenDetailsScreen";
@@ -21,23 +22,13 @@ import { DateScreen } from "../screens/DateScreen";
 // Shared by the phone's root stack and each iPad section stack. Keeping book
 // sheets here lets popTo("Details") return to the same book after editing.
 export function contentStackScreens(Stack, styles, is_dark) {
+  const tint = is_dark ? "#FFFFFF" : "#000000";
+  const backButton = navigation => Platform.OS === "android" ? undefined : () => (
+    <NavbarLeadingButton navigation={navigation} styles={styles} tint={tint} />
+  );
   const mediaDetailsOptions = ({ navigation, route }) => ({
     title: route.params?.post?.username ? `@${route.params.post.username.replace(/^@+/, "")}` : "",
-    headerLeft: () => (
-      <Pressable
-        onPress={() => navigation.goBack()}
-        hitSlop={10}
-        accessibilityRole="button"
-        accessibilityLabel="back"
-      >
-        <Icon
-          name="navbar-back"
-          color={is_dark ? "#FFFFFF" : "#000000"}
-          size={18}
-          style={styles.navbarBackIcon}
-        />
-      </Pressable>
-    ),
+    headerLeft: backButton(navigation),
     ...((route.name === "Details" || route.params?.book) && {
       headerRight: () => (
         <Pressable onPress={() => navigation.navigate("Post", { books: [] })} hitSlop={10}>
@@ -79,23 +70,7 @@ export function contentStackScreens(Stack, styles, is_dark) {
           component={OpenEditionsScreen}
           options={({ navigation, route }) => ({
             title: "Editions",
-            headerLeft: () => (
-              <Pressable
-                onPress={() => {
-                  navigation.goBack();
-                }}
-                hitSlop={10}
-                accessibilityRole="button"
-                accessibilityLabel="back"
-              >
-                <Icon
-                  name="navbar-back"
-                  color={is_dark ? "#FFFFFF" : "#000000"}
-                  size={18}
-                  style={styles.navbarBackIcon}
-                />
-              </Pressable>
-            ),
+            headerLeft: backButton(navigation),
           })}
         />
         <Stack.Screen
@@ -103,23 +78,7 @@ export function contentStackScreens(Stack, styles, is_dark) {
           component={OpenDetailsScreen}
           options={({ navigation, route }) => ({
             title: "Details",
-            headerLeft: () => (
-              <Pressable
-                onPress={() => {
-                  navigation.goBack();
-                }}
-                hitSlop={10}
-                accessibilityRole="button"
-                accessibilityLabel="back"
-              >
-                <Icon
-                  name="navbar-back"
-                  color={is_dark ? "#FFFFFF" : "#000000"}
-                  size={18}
-                  style={styles.navbarBackIcon}
-                />
-              </Pressable>
-            ),
+            headerLeft: backButton(navigation),
           })}
         />
         <Stack.Screen
@@ -132,23 +91,7 @@ export function contentStackScreens(Stack, styles, is_dark) {
           component={TVSeasonsScreen}
           options={({ navigation, route }) => ({
             title: "",
-            headerLeft: () => (
-              <Pressable
-                onPress={() => {
-                  navigation.goBack();
-                }}
-                hitSlop={10}
-                accessibilityRole="button"
-                accessibilityLabel="back"
-              >
-                <Icon
-                  name="navbar-back"
-                  color={is_dark ? "#FFFFFF" : "#000000"}
-                  size={18}
-                  style={styles.navbarBackIcon}
-                />
-              </Pressable>
-            ),
+            headerLeft: backButton(navigation),
           })}
         />
         <Stack.Screen
@@ -156,23 +99,7 @@ export function contentStackScreens(Stack, styles, is_dark) {
           component={TVEpisodesScreen}
           options={({ navigation, route }) => ({
             title: "",
-            headerLeft: () => (
-              <Pressable
-                onPress={() => {
-                  navigation.goBack();
-                }}
-                hitSlop={10}
-                accessibilityRole="button"
-                accessibilityLabel="back"
-              >
-                <Icon
-                  name="navbar-back"
-                  color={is_dark ? "#FFFFFF" : "#000000"}
-                  size={18}
-                  style={styles.navbarBackIcon}
-                />
-              </Pressable>
-            ),
+            headerLeft: backButton(navigation),
           })}
         />
         <Stack.Screen
@@ -180,27 +107,14 @@ export function contentStackScreens(Stack, styles, is_dark) {
           component={TVEpisodeDetailsScreen}
           options={({ navigation, route }) => ({
             title: "",
-            headerLeft: () => (
-              <Pressable
-                onPress={() => {
-                  navigation.goBack();
-                }}
-                hitSlop={10}
-                accessibilityRole="button"
-                accessibilityLabel="back"
-              >
-                <Icon
-                  name="navbar-back"
-                  color={is_dark ? "#FFFFFF" : "#000000"}
-                  size={18}
-                  style={styles.navbarBackIcon}
-                />
-              </Pressable>
-            ),
+            headerLeft: backButton(navigation),
           })}
         />
       </Stack.Group>
-      <Stack.Group screenOptions={{ presentation: "modal" }}>
+      <Stack.Group screenOptions={({ navigation }) => ({
+        presentation: "modal",
+        headerLeft: () => <NavbarLeadingButton navigation={navigation} styles={styles} tint={tint} close />,
+      })}>
         <Stack.Screen
           name="AuthorBooks"
           component={AuthorBooksScreen}
@@ -211,23 +125,6 @@ export function contentStackScreens(Stack, styles, is_dark) {
             sheetExpandsWhenScrolledToEdge: false,
             sheetInitialDetentIndex: 0,
             sheetGrabberVisible: true,
-            headerLeft: () => (
-              <Pressable
-                onPress={() => {
-                  navigation.goBack();
-                }}
-                hitSlop={10}
-                accessibilityRole="button"
-                accessibilityLabel="close"
-              >
-                <Icon
-                  name="close"
-                  color={is_dark ? "#FFFFFF" : "#000000"}
-                  size={18}
-                  style={styles.navbarCloseIcon}
-                />
-              </Pressable>
-            ),
           })}
         />
         <Stack.Screen
@@ -235,23 +132,6 @@ export function contentStackScreens(Stack, styles, is_dark) {
           component={NoteScreen}
           options={({ navigation, route }) => ({
             title: "Note",
-            headerLeft: () => (
-              <Pressable
-                onPress={() => {
-                  navigation.goBack();
-                }}
-                hitSlop={10}
-                accessibilityRole="button"
-                accessibilityLabel="close"
-              >
-                <Icon
-                  name="close"
-                  color={is_dark ? "#FFFFFF" : "#000000"}
-                  size={18}
-                  style={styles.navbarCloseIcon}
-                />
-              </Pressable>
-            ),
           })}
         />
         <Stack.Screen
@@ -259,23 +139,6 @@ export function contentStackScreens(Stack, styles, is_dark) {
           component={EditBookInfoScreen}
           options={({ navigation, route }) => ({
             title: "",
-            headerLeft: () => (
-              <Pressable
-                onPress={() => {
-                  navigation.goBack();
-                }}
-                hitSlop={10}
-                accessibilityRole="button"
-                accessibilityLabel="close"
-              >
-                <Icon
-                  name="close"
-                  color={is_dark ? "#FFFFFF" : "#000000"}
-                  size={18}
-                  style={styles.navbarCloseIcon}
-                />
-              </Pressable>
-            ),
           })}
         />
         <Stack.Screen
@@ -283,23 +146,6 @@ export function contentStackScreens(Stack, styles, is_dark) {
           component={AddBookInfoScreen}
           options={({ navigation, route }) => ({
             title: "",
-            headerLeft: () => (
-              <Pressable
-                onPress={() => {
-                  navigation.goBack();
-                }}
-                hitSlop={10}
-                accessibilityRole="button"
-                accessibilityLabel="close"
-              >
-                <Icon
-                  name="close"
-                  color={is_dark ? "#FFFFFF" : "#000000"}
-                  size={18}
-                  style={styles.navbarCloseIcon}
-                />
-              </Pressable>
-            ),
           })}
         />
         <Stack.Screen
@@ -307,23 +153,6 @@ export function contentStackScreens(Stack, styles, is_dark) {
           component={EditGoalScreen}
           options={({ navigation, route }) => ({
             title: "",
-            headerLeft: () => (
-              <Pressable
-                onPress={() => {
-                  navigation.goBack();
-                }}
-                hitSlop={10}
-                accessibilityRole="button"
-                accessibilityLabel="close"
-              >
-                <Icon
-                  name="close"
-                  color={is_dark ? "#FFFFFF" : "#000000"}
-                  size={18}
-                  style={styles.navbarCloseIcon}
-                />
-              </Pressable>
-            ),
             headerRight: () => (
               <Pressable
                 onPress={() => {
@@ -347,23 +176,6 @@ export function contentStackScreens(Stack, styles, is_dark) {
           component={OpenCoversScreen}
           options={({ navigation, route }) => ({
             title: "Covers",
-            headerLeft: () => (
-              <Pressable
-                onPress={() => {
-                  navigation.goBack();
-                }}
-                hitSlop={10}
-                accessibilityRole="button"
-                accessibilityLabel="close"
-              >
-                <Icon
-                  name="close"
-                  color={is_dark ? "#FFFFFF" : "#000000"}
-                  size={18}
-                  style={styles.navbarCloseIcon}
-                />
-              </Pressable>
-            ),
           })}
         />
         <Stack.Screen
@@ -371,23 +183,6 @@ export function contentStackScreens(Stack, styles, is_dark) {
           component={DateScreen}
           options={({ navigation, route }) => ({
             title: "Finished Date",
-            headerLeft: () => (
-              <Pressable
-                onPress={() => {
-                  navigation.goBack();
-                }}
-                hitSlop={10}
-                accessibilityRole="button"
-                accessibilityLabel="close"
-              >
-                <Icon
-                  name="close"
-                  color={is_dark ? "#FFFFFF" : "#000000"}
-                  size={18}
-                  style={styles.navbarCloseIcon}
-                />
-              </Pressable>
-            ),
             headerRight: () => (
               <Pressable onPress={() => {}}>
                 <Text style={styles.navbarSubmit}>Update</Text>

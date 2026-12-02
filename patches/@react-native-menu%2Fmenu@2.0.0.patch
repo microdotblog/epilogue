@@ -1,0 +1,30 @@
+diff --git a/src/UIMenuView.android.tsx b/src/UIMenuView.android.tsx
+--- a/src/UIMenuView.android.tsx
++++ b/src/UIMenuView.android.tsx
+@@ -25,5 +25,5 @@
+ 							UIManager.getViewManagerConfig("MenuView").Commands.show;
+ 
+-						UIManager.dispatchViewManagerCommand(node, command, undefined);
++						UIManager.dispatchViewManagerCommand(node, command, []);
+ 					}
+ 				},
+diff --git a/lib/commonjs/UIMenuView.android.js b/lib/commonjs/UIMenuView.android.js
+--- a/lib/commonjs/UIMenuView.android.js
++++ b/lib/commonjs/UIMenuView.android.js
+@@ -16,5 +16,5 @@
+         const node = (0, _reactNative.findNodeHandle)(nativeRef.current);
+         const command = _reactNative.UIManager.getViewManagerConfig("MenuView").Commands.show;
+-        _reactNative.UIManager.dispatchViewManagerCommand(node, command, undefined);
++        _reactNative.UIManager.dispatchViewManagerCommand(node, command, []);
+       }
+     }
+diff --git a/lib/module/UIMenuView.android.js b/lib/module/UIMenuView.android.js
+--- a/lib/module/UIMenuView.android.js
++++ b/lib/module/UIMenuView.android.js
+@@ -12,5 +12,5 @@
+         const node = findNodeHandle(nativeRef.current);
+         const command = UIManager.getViewManagerConfig("MenuView").Commands.show;
+-        UIManager.dispatchViewManagerCommand(node, command, undefined);
++        UIManager.dispatchViewManagerCommand(node, command, []);
+       }
+     }

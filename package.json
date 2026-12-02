@@ -82,7 +82,8 @@
     "@react-native-cookies/cookies@6.2.1": "patches/@react-native-cookies%2Fcookies@6.2.1.patch",
     "react-native-screens@4.26.2": "patches/react-native-screens@4.26.2.patch",
     "@react-navigation/native-stack@7.17.6": "patches/@react-navigation%2Fnative-stack@7.17.6.patch",
-    "react-native-context-menu-view@1.21.0": "patches/react-native-context-menu-view@1.21.0.patch"
+    "react-native-context-menu-view@1.21.0": "patches/react-native-context-menu-view@1.21.0.patch",
+    "@react-native-menu/menu@2.0.0": "patches/@react-native-menu%2Fmenu@2.0.0.patch"
   },
   "expo": {
     "doctor": {

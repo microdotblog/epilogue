@@ -552,7 +552,8 @@ function bookshelfMenuColors(isDark) {
 
 const menuStyles = StyleSheet.create({
 	trigger: {
-		paddingHorizontal: 16,
+		paddingStart: Platform.OS === "android" ? 0 : 16,
+		paddingEnd: 16,
 		paddingVertical: menuOffset
 	},
 	layer: {

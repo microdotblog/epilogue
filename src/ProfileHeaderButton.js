@@ -58,6 +58,6 @@ export function profileHeaderOptions(avatarURL, onPress, styles) {
 	}
 
 	return {
-		headerLeft: renderButton
+		headerLeft: () => renderButton(styles.profileHeaderButtonAndroid)
 	};
 }

@@ -2,8 +2,13 @@
 
     <!-- Base application theme. -->
     <style name="AppTheme" parent="Theme.AppCompat.DayNight.NoActionBar">
-        <!-- Customize your theme here. -->
         <item name="android:editTextBackground">@drawable/rn_edit_text_material</item>
+        <item name="toolbarStyle">@style/EpilogueToolbar</item>
+    </style>
+
+    <style name="EpilogueToolbar" parent="Widget.AppCompat.Toolbar">
+        <!-- Match the title inset used by Epilogue's Android tab headers. -->
+        <item name="contentInsetStartWithNavigation">60dp</item>
     </style>
 
 </resources>

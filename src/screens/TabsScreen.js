@@ -7,6 +7,7 @@ import { isWideTabletWindow, TabletLayout } from '../navigation/TabletLayout';
 import { SectionStack } from '../navigation/SectionStack';
 
 import { Icon } from '../Icon';
+import { androidNavbarTitleStyle } from "../Styles";
 import { HomeScreen } from "./HomeScreen";
 import { DiscoverScreen } from "./DiscoverScreen";
 import { GoalsScreen } from "./GoalsScreen";
@@ -79,8 +80,10 @@ export function TabsScreen({ navigation }) {
 			layout={isTablet ? tabletLayout : undefined}
 			screenLayout={useNativeTabs && !isTablet ? tabScreenLayout : undefined}
 			screenOptions={({ route }) => ({
+				headerTitleStyle: androidNavbarTitleStyle,
 				headerTintColor: is_dark ? "#FFFFFF" : "#000000",
-				headerLeftContainerStyle: { paddingLeft: 15 },
+				headerLeftContainerStyle: useNativeTabs ? { paddingLeft: 15 } : { paddingStart: 16 },
+				headerTitleContainerStyle: !useNativeTabs && route.name !== "Goals" ? { marginStart: 0 } : undefined,
 				tabBarActiveTintColor: tabActiveTintColor,
 				tabBarInactiveTintColor: inactiveTintColor,
 				tabBarIcon: useNativeTabs
