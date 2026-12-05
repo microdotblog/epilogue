@@ -9,6 +9,7 @@ import { keys, errors, libbyConnectedEvent } from "../Constants";
 import { useEpilogueStyle } from '../hooks/useEpilogueStyle';
 import { useShareSheet } from "../hooks/useShareSheet";
 import epilogueStorage from "../Storage";
+import { reportActivity } from "../ActivityStats";
 import { Icon } from "../Icon";
 import { Book } from "../models/Book";
 import { BookSearchField } from "../BookSearchField";
@@ -188,6 +189,7 @@ export function HomeScreen({ navigation }) {
 							verifyToken(auth_token);
 						}
 						else {
+							reportActivity(auth_token);
 							if ((blog_count == null) || (blog_count == 0)) {
 								loadBlogs();
 							}
@@ -209,6 +211,7 @@ export function HomeScreen({ navigation }) {
 	function onBecomeActive() {
 		epilogueStorage.get(keys.authToken).then(auth_token => {
 			if ((auth_token != null) && (auth_token.length > 0)) {
+				reportActivity(auth_token);
 				// no search yet, load bookshelves
 				epilogueStorage.get(keys.currentSearch).then(current_search => {
 					if ((current_search == null) || (current_search.length == 0)) {
@@ -302,16 +305,19 @@ export function HomeScreen({ navigation }) {
 					}
 				});
 			
-				// save token and load books
-				epilogueStorage.set(keys.authToken, new_token).then(() => {
+				// Save the account before loading books or reporting activity.
+				Promise.all([
+					epilogueStorage.set(keys.authToken, new_token),
+					epilogueStorage.set(keys.currentUsername, username)
+				]).then(() => {
+					reportActivity(new_token, username);
+					refreshProfileAvatar();
 					loadBookshelves(navigation);
 
 					// close sign-in screen if it was open
 					navigation.goBack();				
 				});
 
-				// save current username
-				epilogueStorage.set(keys.currentUsername, username).then(refreshProfileAvatar);
 			}
 		});
 	}
