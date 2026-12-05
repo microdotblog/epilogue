@@ -1,6 +1,6 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import type { Node } from "react";
-import { Alert, LogBox, ActivityIndicator, useColorScheme, Pressable, Button, Image, FlatList, StyleSheet, Text, SafeAreaView, View, ScrollView, Platform, StatusBar } from "react-native";
+import { AppState, Alert, LogBox, ActivityIndicator, useColorScheme, Pressable, Button, Image, FlatList, StyleSheet, Text, SafeAreaView, View, ScrollView, Platform, StatusBar } from "react-native";
 import { NavigationContainer, DefaultTheme } from "@react-navigation/native";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { MenuView } from "@react-native-menu/menu";
@@ -25,6 +25,8 @@ import { ExternalScreen } from "./src/screens/ExternalScreen";
 import { CreateAccountScreen } from "./src/screens/CreateAccountScreen";
 import { NotesKeyScreen } from "./src/screens/NotesKeyScreen";
 
+import { reportStats } from "./src/utils/Stats";
+
 const Stack = createNativeStackNavigator();
 
 const EpilogueDarkTheme = {
@@ -41,6 +43,22 @@ const EpilogueDarkTheme = {
 };
 
 const App: () => Node = () => {	
+  useEffect(() => {
+    const report = async () => {
+      const token = await epilogueStorage.get(keys.authToken);
+      reportStats(token);
+    };
+    report();
+    const listener = AppState.addEventListener("change", state => {
+      if (state === "active") report();
+    });
+    const timer = setInterval(report, 5 * 60 * 1000);
+    return () => {
+      listener.remove();
+      clearInterval(timer);
+    };
+  }, []);
+
   const styles = useEpilogueStyle()
   const is_dark = (useColorScheme() == "dark");
   const navbarTint = is_dark ? "#FFFFFF" : "#000000";
@@ -61,7 +79,11 @@ const App: () => Node = () => {
         barStyle={statusBarStyle}
         translucent={false}
       />
-      <NavigationContainer theme={is_dark ? EpilogueDarkTheme : DefaultTheme}>
+      <NavigationContainer
+        onReady={async () => reportStats(await epilogueStorage.get(keys.authToken))}
+        onStateChange={async () => reportStats(await epilogueStorage.get(keys.authToken))}
+        theme={is_dark ? EpilogueDarkTheme : DefaultTheme}
+      >
       <Stack.Navigator
         screenOptions={{
           headerTitleStyle: androidNavbarTitleStyle,
