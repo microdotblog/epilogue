@@ -6,6 +6,7 @@ import epilogueStorage from "./Storage";
 import { deleteProfilePostsCache, mergeProfilePosts, WATCHED_POSTS_CACHE } from "./ProfilePostsCache";
 
 export const profilePostDeletedEvent = "epilogueProfilePostDeleted";
+export const profilePostSavedEvent = "epilogueProfilePostSaved";
 
 export const moviePostSources = [
 	{ filter: "themoviedb.org", media_type: "movie" },

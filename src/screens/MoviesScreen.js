@@ -14,7 +14,7 @@ import { BookshelfPopupMenu, BookshelfPopupMenuTrigger } from "../BookshelfPopup
 import { Icon } from "../Icon";
 import { MovieRow, useAddToWatchlist } from "../MovieRow";
 import { fetchMovieWatchlist, removeMovieFromWatchlist } from "../MovieWatchlist";
-import { fetchWatchedPosts, loadProfilePostsContext, profilePostDeletedEvent } from "../ProfilePosts";
+import { fetchWatchedPosts, loadProfilePostsContext, profilePostDeletedEvent, profilePostSavedEvent } from "../ProfilePosts";
 import { ProfilePostRow } from "../ProfilePostRow";
 import { deleteProfilePostsCache, readProfilePostsCache, WATCHED_POSTS_CACHE, writeProfilePostsCache } from "../ProfilePostsCache";
 
@@ -41,7 +41,7 @@ export function MoviesScreen({ navigation }) {
 	const searchTextRef = useRef("");
 	const submittedQueryRef = useRef("");
 	const hasLoadedMoviesRef = useRef(false);
-	const activeMoviesRequestRef = useRef(0);
+	const activeMoviesRequestRef = useRef(null);
 
 	const [ watchedPosts, setWatchedPosts ] = useState(null);
 	const [ watchedRefreshing, setWatchedRefreshing ] = useState(false);
@@ -53,8 +53,10 @@ export function MoviesScreen({ navigation }) {
 	const [ watchlist, setWatchlist ] = useState({ items: null, refreshing: false, error: false });
 	const watchlistRequestRef = useRef(null);
 	const watchlistFocused = useRef(false);
+	const skipWatchlistLoadOnReturn = useRef(false);
 	const pendingRemovals = useRef(new Set());
 	const saveToWatchlist = useAddToWatchlist(() => {
+		skipWatchlistLoadOnReturn.current = false;
 		// If the user switched to Watchlist during the save, refresh its visible results.
 		if (watchlistFocused.current) loadWatchlist(true);
 	});
@@ -87,16 +89,29 @@ export function MoviesScreen({ navigation }) {
 		}
 		if (isWatchlist) {
 			watchlistFocused.current = true;
-			loadWatchlist();
+			if (skipWatchlistLoadOnReturn.current) {
+				skipWatchlistLoadOnReturn.current = false;
+				setWatchlist(current => current.refreshing ? { ...current, refreshing: false } : current);
+			}
+			else {
+				loadWatchlist();
+			}
 			return () => {
 				watchlistFocused.current = false;
 				watchlistRequestRef.current?.abort();
 			};
 		}
-		if (isMovies && !hasLoadedMoviesRef.current) {
+		if (isMovies && !hasLoadedMoviesRef.current && !activeMoviesRequestRef.current) {
 			loadMovies(submittedQueryRef.current);
 		}
 	}, [isMovies, isWatched, isWatchlist]));
+
+	React.useEffect(() => {
+		const subscription = DeviceEventEmitter.addListener(profilePostSavedEvent, () => {
+			skipWatchlistLoadOnReturn.current = false;
+		});
+		return () => subscription.remove();
+	}, []);
 
 	React.useEffect(() => {
 		const subscription = DeviceEventEmitter.addListener(profilePostDeletedEvent, (cacheIdentity, url) => {
@@ -111,7 +126,7 @@ export function MoviesScreen({ navigation }) {
 
 	React.useEffect(() => {
 		return () => {
-			activeMoviesRequestRef.current += 1;
+			activeMoviesRequestRef.current = null;
 			if (hideCreditsTimeout.current) {
 				clearTimeout(hideCreditsTimeout.current);
 			}
@@ -120,6 +135,7 @@ export function MoviesScreen({ navigation }) {
 	}, [creditsTranslateY]);
 
 	function onSelectView(view) {
+		if (view.id !== selectedView.id) skipWatchlistLoadOnReturn.current = false;
 		setSelectedView(view);
 		if (view.id !== "movies") Keyboard.dismiss();
 	}
@@ -134,13 +150,15 @@ export function MoviesScreen({ navigation }) {
 	function onRunSearch() {
 		const query = searchTextRef.current.trim();
 		if (query.length > 2) {
+			if (!isMovies) onSelectView(movieViews[0]);
 			loadMovies(query);
 		}
 	}
 
 	async function loadMovies(query, refresh = false) {
 		submittedQueryRef.current = query;
-		const requestID = ++activeMoviesRequestRef.current;
+		const requestID = Symbol();
+		activeMoviesRequestRef.current = requestID;
 		setRefreshing(refresh);
 		setLoading(!refresh);
 		try {
@@ -201,6 +219,7 @@ export function MoviesScreen({ navigation }) {
 		}
 		finally {
 			if (requestID === activeMoviesRequestRef.current) {
+				activeMoviesRequestRef.current = null;
 				setLoading(false);
 				setRefreshing(false);
 			}
@@ -273,10 +292,10 @@ export function MoviesScreen({ navigation }) {
 		pending.add(id);
 		try {
 			await removeMovieFromWatchlist(id);
-			if (watchlistFocused.current) {
+			if (watchlistFocused.current || skipWatchlistLoadOnReturn.current) {
 				setWatchlist(current => ({ ...current, items: current.items?.filter(item => item.id !== id) ?? null }));
 				// Restart any read that could still contain the removed item.
-				if (watchlistRequestRef.current) loadWatchlist(true);
+				if (watchlistFocused.current && watchlistRequestRef.current) loadWatchlist(true);
 			}
 		}
 		catch (error) {
@@ -306,6 +325,8 @@ export function MoviesScreen({ navigation }) {
 			InAppBrowser.open(item.letterboxdURL, { animated: true });
 			return;
 		}
+
+		if (isWatchlist) skipWatchlistLoadOnReturn.current = true;
 
 		if (item.isTVEpisode) {
 			navigation.navigate("TVEpisodeDetails", { episode: item });
@@ -428,14 +449,23 @@ export function MoviesScreen({ navigation }) {
 
 	return (
 		<View style={[styles.discoverView, { overflow: "hidden" }]} pointerEvents={blocksTouches ? "box-only" : "auto"}>
-			{isMovies && (
-				<TextInput style={styles.searchField} defaultValue={searchTextRef.current} onChangeText={onChangeSearch} onEndEditing={onRunSearch} onFocus={() => {
+			<TextInput
+				style={styles.searchField}
+				defaultValue={searchTextRef.current}
+				onChangeText={onChangeSearch}
+				onSubmitEditing={onRunSearch}
+				onFocus={() => {
+					if (!isMovies) return;
 					if (hideCreditsTimeout.current) {
 						clearTimeout(hideCreditsTimeout.current);
 					}
 					hideCreditsTimeout.current = setTimeout(hideCreditsPane, 1000);
-				}} returnKeyType="search" placeholder="Search for movies or TV shows" placeholderTextColor="#6d6d72" clearButtonMode="always" />
-			)}
+				}}
+				returnKeyType="search"
+				placeholder="Search for movies or TV shows"
+				placeholderTextColor="#6d6d72"
+				clearButtonMode="always"
+			/>
 			{list.showSpinner ? (
 				<View style={{ flex: 1, justifyContent: "center", alignItems: "center" }}>
 					<ActivityIndicator size="small" />

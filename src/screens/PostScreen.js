@@ -1,5 +1,5 @@
 import React, { Component, useRef, useState } from "react";
-import { Alert, Keyboard, KeyboardAvoidingView, Platform, ActivityIndicator, Pressable, Text, View, FlatList, useWindowDimensions, Dimensions, useColorScheme } from "react-native";
+import { Alert, DeviceEventEmitter, Keyboard, KeyboardAvoidingView, Platform, ActivityIndicator, Pressable, Text, View, FlatList, useWindowDimensions, Dimensions, useColorScheme } from "react-native";
 import { useHeaderHeight } from "@react-navigation/elements";
 import FastImage from "react-native-fast-image";
 
@@ -8,7 +8,7 @@ import { BOOK_COVER_HEIGHT, BOOK_COVER_WIDTH } from "../Styles";
 import { useEpilogueStyle } from '../hooks/useEpilogueStyle';
 import epilogueStorage from "../Storage";
 import { Icon } from "../Icon";
-import { moviePostSources } from "../ProfilePosts";
+import { moviePostSources, profilePostSavedEvent } from "../ProfilePosts";
 import { deleteProfilePostsCache, WATCHED_POSTS_CACHE } from "../ProfilePostsCache";
 import HighlightingText from "../components/text/highlighting_text";
 
@@ -319,6 +319,7 @@ export function PostScreen({ route, navigation }) {
 														await deleteProfilePostsCache(cacheIdentity);
 													}
 												}
+												DeviceEventEmitter.emit(profilePostSavedEvent);
 												navigation.goBack();
 											});
 										}

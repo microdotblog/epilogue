@@ -1,14 +1,16 @@
 import React from "react";
-import { Alert, FlatList, Modal, Platform, Share, Text, TextInput } from "react-native";
+import { Alert, DeviceEventEmitter, FlatList, Modal, Platform, Share, Text, TextInput } from "react-native";
 import { MenuView } from "@react-native-menu/menu";
 import { InAppBrowser } from "react-native-inappbrowser-reborn";
 import { RectButton } from "react-native-gesture-handler";
+import FastImage from "react-native-fast-image";
 import RNFS from "react-native-fs";
 import renderer from "react-test-renderer";
 import { BookshelfPopupMenu } from "../src/BookshelfPopupMenu";
 import HighlightingText from "../src/components/text/highlighting_text";
 import { keys } from "../src/Constants";
 import { ContextMenu } from "../src/ContextMenu";
+import { profilePostSavedEvent } from "../src/ProfilePosts";
 import { ProfilePostRow } from "../src/ProfilePostRow";
 import { MoviesScreen } from "../src/screens/MoviesScreen";
 import { PostScreen } from "../src/screens/PostScreen";
@@ -129,7 +131,7 @@ it("opens blogged movies and saves TMDB and Letterboxd Discovery rows to Watchli
 	] }) });
 	const input = screen.root.findByType(TextInput);
 	input.props.onChangeText("movie");
-	await renderer.act(async () => input.props.onEndEditing());
+	await renderer.act(async () => input.props.onSubmitEditing());
 	const search = screen.root.findByType(FlatList).props;
 	await renderer.act(async () => search.onRefresh());
 	expect(global.fetch).toHaveBeenLastCalledWith("https://micro.blog/movies/search?q=movie", {
@@ -172,7 +174,7 @@ it("starts a new post from search and adds movies and TV shows to the Watchlist 
 	await renderer.act(async () => { screen = renderer.create(<MoviesScreen navigation={navigation} />); });
 	const input = screen.root.findByType(TextInput).props;
 	input.onChangeText("a title");
-	await renderer.act(async () => input.onEndEditing());
+	await renderer.act(async () => input.onSubmitEditing());
 	const list = () => screen.root.findByType(FlatList).props;
 	const resultMenu = index => screen.root.findAllByType(ContextMenu)[index].props;
 	for (const index of [0, 1]) {
@@ -211,16 +213,35 @@ it("starts a new post from search and adds movies and TV shows to the Watchlist 
 		headers: { Authorization: "Bearer test-token", Accept: "application/feed+json, application/json" },
 		signal: expect.anything()
 	});
-	expect(screen.root.findAllByType(TextInput)).toHaveLength(0);
-	expect(list().data.map(item => item.title)).toEqual(["A series", "A film"]);
-	list().renderItem({ item: list().data[0] }).props.onPress();
+	expect(screen.root.findByType(TextInput).props.placeholder).toBe("Search for movies or TV shows");
+	const savedItems = list().data;
+	const fetchCount = global.fetch.mock.calls.length;
+	expect(savedItems.map(item => item.title)).toEqual(["A series", "A film"]);
+	list().renderItem({ item: savedItems[0] }).props.onPress();
 	expect(navigation.navigate).toHaveBeenLastCalledWith("TVSeasons", {
 		movie: expect.objectContaining({ title: "A series", tmdbId: "42" })
 	});
-	list().renderItem({ item: list().data[1] }).props.onPress();
+	mockBlur();
+	await renderer.act(async () => mockFocus());
+	expect(global.fetch).toHaveBeenCalledTimes(fetchCount);
+
+	list().renderItem({ item: savedItems[1] }).props.onPress();
 	expect(navigation.navigate).toHaveBeenLastCalledWith("MovieDetails", {
 		movie: expect.objectContaining({ title: "A film", largeImage: poster })
 	});
+	mockBlur();
+	await renderer.act(async () => mockFocus());
+	expect(global.fetch).toHaveBeenCalledTimes(fetchCount);
+	expect(list().data).toBe(savedItems);
+
+	await renderer.act(async () => list().onRefresh());
+	expect(global.fetch).toHaveBeenCalledTimes(fetchCount + 1);
+
+	list().renderItem({ item: list().data[1] }).props.onPress();
+	mockBlur();
+	DeviceEventEmitter.emit(profilePostSavedEvent);
+	await renderer.act(async () => mockFocus());
+	expect(global.fetch).toHaveBeenCalledTimes(fetchCount + 2);
 });
 
 it.each(["ios", "android"])("posts and removes saved Watchlist movies from the row menu and swipe action on %s", async platform => {
@@ -348,22 +369,52 @@ it("prefills posts for seasons and episodes and saves individual episodes to Wat
 	});
 });
 
+it.each(["watched", "watchlist"])("runs a Movies search from %s", async view => {
+	const searchURL = "https://micro.blog/movies/search?q=Arrival";
+	let finishDiscovery;
+	global.fetch = jest.fn(async url => {
+		if (url === "https://micro.blog/movies/discover") {
+			return new Promise(resolve => { finishDiscovery = resolve; });
+		}
+		const items = url === searchURL ? [{ id: "movie-42", title: "Arrival" }] : [];
+		return { ok: true, json: async () => ({ items }) };
+	});
+
+	const navigation = { navigate: jest.fn(), setOptions: jest.fn() };
+	await renderer.act(async () => { screen = renderer.create(<MoviesScreen navigation={navigation} />); });
+	const menu = () => screen.root.findByType(BookshelfPopupMenu).props;
+	await renderer.act(async () => menu().onSelect(menu().bookshelves.find(item => item.id === view)));
+	const input = screen.root.findByType(TextInput).props;
+	expect(input.placeholder).toBe("Search for movies or TV shows");
+
+	input.onChangeText("Arrival");
+	expect(menu().selectedBookshelfID).toBe(view);
+	await renderer.act(async () => input.onSubmitEditing());
+	expect(menu().selectedBookshelfID).toBe("movies");
+	expect(global.fetch.mock.calls.filter(([url]) => url === searchURL)).toHaveLength(1);
+
+	await renderer.act(async () => finishDiscovery({ json: async () => ({ items: [{ id: "discover", title: "A discovered movie" }] }) }));
+	expect(screen.root.findByType(FlatList).props.data.map(item => item.title)).toEqual(["Arrival"]);
+});
+
 it("switches between discovery and watched posts and refetches watched posts after invalidation", async () => {
 	const files = new Map();
 	RNFS.readFile.mockImplementation(async path => files.get(path));
 	RNFS.writeFile.mockImplementation(async (path, data) => { files.set(path, data); });
 	RNFS.unlink.mockImplementation(async path => { files.delete(path); });
 
-	const post = (id, text, date) => ({
+	const post = (id, text, date, thumbnail = "https://example.com/poster.jpg") => ({
 		properties: {
 			uid: [id],
 			content: [text],
 			published: [`2026-11-${date}T12:00:00Z`],
 			url: [`https://example.com/${id}`],
-			"microblog-thumbnail": ["https://example.com/poster.jpg"]
+			"microblog-thumbnail": [thumbnail]
 		}
 	});
-	const tmdbPost = post(1, "Watched: [Arrival](https://themoviedb.org/movie/1) 🎬", "01");
+	const poster = encodeURIComponent("https://image.tmdb.org/t/p/w154/poster.jpg");
+	const tmdbThumbnail = `https://micro.blog/photos/200x/${poster}`;
+	const tmdbPost = post(1, "Watched: [Arrival](https://themoviedb.org/movie/1) 🎬", "01", tmdbThumbnail);
 	const letterboxdPost = post(2, "Watched: [Jaws](https://letterboxd.com/film/jaws/)", "02");
 	let reviews = [tmdbPost, letterboxdPost];
 	const discovery = { id: "discover", title: "Discover a film" };
@@ -397,11 +448,15 @@ it("switches between discovery and watched posts and refetches watched posts aft
 	await select(1);
 	expect(title()).toBe("Watched");
 	expect(menu().selectedBookshelfID).toBe("watched");
-	expect(screen.root.findAllByType(TextInput)).toHaveLength(0);
+	expect(screen.root.findByType(TextInput).props.placeholder).toBe("Search for movies or TV shows");
 	expect(list().data.map(item => item.id)).toEqual(["2", "1"]);
-	expect(list().data[1]).toMatchObject({ display_text: "Watched: Arrival ", cover_url: "https://example.com/poster.jpg" });
+	expect(list().data[1]).toMatchObject({ display_text: "Watched: Arrival ", cover_url: tmdbThumbnail });
 	expect(files.has("/tmp/cache/ProfilePosts/WatchedPosts-example.com.json")).toBe(true);
 	expect(screen.root.findAllByType(ProfilePostRow)[0].props.item.id).toBe("2");
+	expect(screen.root.findAllByType(FastImage).map(image => image.props.source.uri)).toEqual([
+		"https://example.com/poster.jpg",
+		tmdbThumbnail
+	]);
 	const fetchCount = global.fetch.mock.calls.length;
 	await select(0);
 	expect(list().data.map(item => item.id)).toEqual(["discover"]);
