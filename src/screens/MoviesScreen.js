@@ -1,5 +1,5 @@
 import React, { useRef, useState } from "react";
-import { ActivityIndicator, Alert, Animated, DeviceEventEmitter, FlatList, Image, Keyboard, Platform, Pressable, Text, TextInput, useColorScheme, View } from "react-native";
+import { ActivityIndicator, Alert, Animated, DeviceEventEmitter, FlatList, Image, Keyboard, Platform, Text, TextInput, useColorScheme, View } from "react-native";
 import { useFocusEffect, useScrollToTop } from "@react-navigation/native";
 import { InAppBrowser } from 'react-native-inappbrowser-reborn'
 import FastImage from "react-native-fast-image";
@@ -11,10 +11,9 @@ import { useProfilePostActions } from "../hooks/useProfilePostActions";
 import epilogueStorage from "../Storage";
 import { useProfileHeader } from "../ProfileHeaderButton";
 import { BookshelfPopupMenu, BookshelfPopupMenuTrigger } from "../BookshelfPopupMenu";
-import { ContextMenu } from "../ContextMenu";
 import { Icon } from "../Icon";
-import { startMoviePost } from "../MoviePost";
-import { addMovieToWatchlist, fetchMovieWatchlist } from "../MovieWatchlist";
+import { MovieRow, useAddToWatchlist } from "../MovieRow";
+import { fetchMovieWatchlist, removeMovieFromWatchlist } from "../MovieWatchlist";
 import { fetchWatchedPosts, loadProfilePostsContext, profilePostDeletedEvent } from "../ProfilePosts";
 import { ProfilePostRow } from "../ProfilePostRow";
 import { deleteProfilePostsCache, readProfilePostsCache, WATCHED_POSTS_CACHE, writeProfilePostsCache } from "../ProfilePostsCache";
@@ -23,11 +22,6 @@ const movieViews = [
 	{ id: "movies", title: "Movies" },
 	{ id: "watched", title: "Watched" },
 	{ id: "watchlist", title: "Watchlist" }
-];
-
-const searchActions = [
-	{ id: "post", title: "New Post", systemIcon: "square.and.pencil" },
-	{ id: "watchlist", title: "Add to Watchlist", systemIcon: "star" }
 ];
 
 export function MoviesScreen({ navigation }) {
@@ -58,7 +52,12 @@ export function MoviesScreen({ navigation }) {
 
 	const [ watchlist, setWatchlist ] = useState({ items: null, refreshing: false, error: false });
 	const watchlistRequestRef = useRef(null);
-	const pendingWatchlistAdds = useRef(new Set());
+	const watchlistFocused = useRef(false);
+	const pendingRemovals = useRef(new Set());
+	const saveToWatchlist = useAddToWatchlist(() => {
+		// If the user switched to Watchlist during the save, refresh its visible results.
+		if (watchlistFocused.current) loadWatchlist(true);
+	});
 
 	const [ hideCredits, setHideCredits ] = useState(false);
 	const hideCreditsTimeout = useRef(null);
@@ -87,8 +86,12 @@ export function MoviesScreen({ navigation }) {
 			return () => watchedRequestRef.current?.abort();
 		}
 		if (isWatchlist) {
+			watchlistFocused.current = true;
 			loadWatchlist();
-			return () => watchlistRequestRef.current?.abort();
+			return () => {
+				watchlistFocused.current = false;
+				watchlistRequestRef.current?.abort();
+			};
 		}
 		if (isMovies && !hasLoadedMoviesRef.current) {
 			loadMovies(submittedQueryRef.current);
@@ -168,8 +171,7 @@ export function MoviesScreen({ navigation }) {
 						id: item.id?.toString() || metadata.tmdb_id || (item.title + "-" + index),
 						image: item.image || metadata.poster_url,
 						largeImage: metadata.large_poster_url || item.image || metadata.poster_url,
-						overview: metadata.overview,
-						isSearch: true
+						overview: metadata.overview
 					};
 				}
 				const author = item.authors?.[0] || {};
@@ -260,25 +262,28 @@ export function MoviesScreen({ navigation }) {
 				setWatchlist(current => ({ items: current.items ?? [], refreshing: false, error: true }));
 			}
 		}
+		finally {
+			if (watchlistRequestRef.current === request) watchlistRequestRef.current = null;
+		}
 	}
 
-	async function saveToWatchlist(movie) {
-		const pending = pendingWatchlistAdds.current;
-		const url = movie.tmdbURL;
-		if (pending.has(url)) return;
-		pending.add(url);
+	async function removeFromWatchlist(id) {
+		const pending = pendingRemovals.current;
+		if (pending.has(id)) return;
+		pending.add(id);
 		try {
-			const added = await addMovieToWatchlist(movie);
-			// If the user switched to Watchlist during the save, refresh its visible results.
-			const request = watchlistRequestRef.current;
-			if (request && !request.signal.aborted) loadWatchlist(true);
-			Alert.alert(added ? "Added to Watchlist" : "Already on Watchlist", movie.title);
+			await removeMovieFromWatchlist(id);
+			if (watchlistFocused.current) {
+				setWatchlist(current => ({ ...current, items: current.items?.filter(item => item.id !== id) ?? null }));
+				// Restart any read that could still contain the removed item.
+				if (watchlistRequestRef.current) loadWatchlist(true);
+			}
 		}
 		catch (error) {
-			Alert.alert("Couldn’t add to Watchlist", error.message);
+			if (watchlistFocused.current) Alert.alert("Couldn’t remove from Watchlist", error.message);
 		}
 		finally {
-			pending.delete(url);
+			pending.delete(id);
 		}
 	}
 
@@ -302,7 +307,10 @@ export function MoviesScreen({ navigation }) {
 			return;
 		}
 
-		if (item.isTVSeries || item.seasonsCount > 0) {
+		if (item.isTVEpisode) {
+			navigation.navigate("TVEpisodeDetails", { episode: item });
+		}
+		else if (item.isTVSeries || item.seasonsCount > 0) {
 			navigation.navigate("TVSeasons", { movie: item });
 		}
 		else {
@@ -355,8 +363,15 @@ export function MoviesScreen({ navigation }) {
 	}
 
 	const renderMovie = ({ item }) => {
-		const row = (
-			<Pressable accessibilityRole="button" onPress={() => onSelectMovie(item)} onLongPress={item.isSearch ? () => {} : undefined}>
+		return (
+			<MovieRow
+				movie={item}
+				navigation={navigation}
+				onPress={() => onSelectMovie(item)}
+				onAddToWatchlist={isMovies ? saveToWatchlist : undefined}
+				onRemove={isWatchlist ? () => removeFromWatchlist(item.id) : undefined}
+				styles={styles}
+			>
 				<View style={{ flexDirection: "row", paddingHorizontal: 16, paddingVertical: 10, alignItems: "center", marginLeft: 5 }}>
 					{item.image ? (
 						<FastImage style={{ width: MOVIE_POSTER_WIDTH, height: MOVIE_POSTER_HEIGHT, borderRadius: 4, backgroundColor: "#ddd", marginRight: 12 }} source={{ uri: item.image }} />
@@ -381,17 +396,7 @@ export function MoviesScreen({ navigation }) {
 						{item.seasonsCount > 0 ? <Text style={{ color: "#5f5f5f", marginTop: 2 }}>{item.seasonsCount} season{item.seasonsCount == 1 ? "" : "s"}</Text> : null}
 					</View>
 				</View>
-			</Pressable>
-		);
-		if (!item.isSearch) return row;
-
-		return (
-			<ContextMenu actions={searchActions} onPress={({ nativeEvent }) => {
-				if (nativeEvent.index === 0) return startMoviePost(navigation, item);
-				if (nativeEvent.index === 1) return saveToWatchlist(item);
-			}}>
-				{row}
-			</ContextMenu>
+			</MovieRow>
 		);
 	};
 

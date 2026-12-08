@@ -4,8 +4,7 @@ import FastImage from "react-native-fast-image";
 
 import { useEpilogueStyle } from "../hooks/useEpilogueStyle";
 import { Icon } from "../Icon";
-import epilogueStorage from "../Storage";
-import { keys } from "../Constants";
+import { startMoviePost } from "../MoviePost";
 
 export function TVEpisodeDetailsScreen({ navigation, route }) {
 	const styles = useEpilogueStyle();
@@ -14,28 +13,14 @@ export function TVEpisodeDetailsScreen({ navigation, route }) {
 	const showTitle = route.params?.showTitle;
 
 	React.useEffect(() => {
-		// const title = episode?.title || "Episode";
-		// navigation.setOptions({ title: title });
-		setupPostButton(episode?.postText);
-	}, [navigation, episode]);
-
-	function setupPostButton(text) {
 		navigation.setOptions({
 			headerRight: () => (
-				<Pressable onPress={() => { startPost(text); }} hitSlop={10}>
+				<Pressable onPress={() => startMoviePost(navigation, episode)} hitSlop={10}>
 					<Icon name="publish" color={is_dark ? "#FFFFFF" : "#000000"} size={18} style={styles.navbarNewIcon} accessibilityLabel="new post" />
 				</Pressable>
 			)
 		});
-	}
-
-	function startPost(text) {
-		epilogueStorage.set(keys.currentTitle, "");
-		epilogueStorage.set(keys.currentText, text || "");
-		epilogueStorage.set(keys.currentTextExtra, "");
-		epilogueStorage.remove(keys.currentPostURL);
-		navigation.navigate("Post", { books: [] });
-	}
+	}, [navigation, episode, styles, is_dark]);
 
 	return (
 		<ScrollView style={styles.bookDetailsScroll}>

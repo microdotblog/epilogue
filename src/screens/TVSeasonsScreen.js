@@ -8,6 +8,7 @@ import { useEpilogueStyle } from "../hooks/useEpilogueStyle";
 import epilogueStorage from "../Storage";
 import { Icon } from "../Icon";
 import { startMoviePost } from "../MoviePost";
+import { MovieRow } from "../MovieRow";
 
 export function TVSeasonsScreen({ navigation, route }) {
 	const styles = useEpilogueStyle();
@@ -59,6 +60,7 @@ export function TVSeasonsScreen({ navigation, route }) {
 						episodesCount: metadata.episode_count,
 						year: metadata.year,
 						seasonNumber: metadata.season_number,
+						tmdbURL: metadata.tmdb_url || item.url,
 						postText: metadata.post_text,
 					};
 				});
@@ -103,7 +105,7 @@ export function TVSeasonsScreen({ navigation, route }) {
 
 	const renderSeason = ({ item }) => {
 		return (
-			<Pressable onPress={() => { onSelectSeason(item); }}>
+			<MovieRow movie={item} navigation={navigation} onPress={() => onSelectSeason(item)}>
 				<View style={{ flexDirection: "row", paddingVertical: 12, paddingHorizontal: 16, alignItems: "center", marginLeft: 5 }}>
 					{item.image ? (
 						<FastImage style={{ width: MOVIE_POSTER_WIDTH, height: MOVIE_POSTER_HEIGHT, borderRadius: 4, backgroundColor: "#ddd", marginRight: 12 }} source={{ uri: item.image }} />
@@ -116,7 +118,7 @@ export function TVSeasonsScreen({ navigation, route }) {
 						{item.episodesCount ? <Text style={{ color: "#5f5f5f", marginTop: 2 }}>{item.episodesCount} episode{item.episodesCount === 1 ? "" : "s"}</Text> : null}
 					</View>
 				</View>
-			</Pressable>
+			</MovieRow>
 		);
 	};
 

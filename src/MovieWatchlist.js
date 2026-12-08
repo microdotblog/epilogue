@@ -2,11 +2,30 @@ import { keys } from "./Constants";
 import epilogueStorage from "./Storage";
 
 const endpoint = "https://micro.blog/movies/watchlist";
+const tmdbBase = "https://www.themoviedb.org";
 
-async function watchlistRequest(options) {
+function tmdbWatchlistURL(url) {
+	const movie = url?.match(/^https?:\/\/(?:www\.)?themoviedb\.org\/movie\/([1-9]\d{0,9})(?:-[^/?#]+)?\/?(?:[?#].*)?$/i);
+	if (movie) return tmdbBase + "/movie/" + movie[1];
+
+	const tv = url?.match(/^https?:\/\/(?:www\.)?themoviedb\.org\/tv\/([1-9]\d{0,9})(?:-[^/?#]+)?(\/season\/\d{1,10}\/episode\/[1-9]\d{0,9})?\/?(?:[?#].*)?$/i);
+	if (tv) return tmdbBase + "/tv/" + tv[1] + (tv[2] || "").toLowerCase();
+}
+
+export function movieWatchlistURL(movie) {
+	const tmdbURL = tmdbWatchlistURL(movie.tmdbURL);
+	if (tmdbURL) return tmdbURL;
+
+	const letterboxdURL = movie.letterboxdURL?.trim();
+	const film = /^https?:\/\/(?:www\.)?letterboxd\.com\/(?:[^/?#]+\/)?film\/[^/?#]+(?:\/\d+)?\/?(?:[?#].*)?$/i;
+	const shortLink = /^https?:\/\/boxd\.it\/[A-Za-z0-9]+\/?(?:[?#].*)?$/i;
+	if (film.test(letterboxdURL) || shortLink.test(letterboxdURL)) return letterboxdURL;
+}
+
+async function watchlistRequest(options, path = "") {
 	const token = await epilogueStorage.get(keys.authToken);
 	if (!token) throw new Error("Sign in to use Watchlist.");
-	const response = await fetch(endpoint, {
+	const response = await fetch(endpoint + path, {
 		...options,
 		headers: {
 			Authorization: "Bearer " + token,
@@ -29,7 +48,7 @@ export async function fetchMovieWatchlist(signal) {
 	return items.map(item => {
 		const metadata = item._microblog || {};
 		const tmdbURL = metadata.tmdb_url;
-		const seriesID = tmdbURL?.match(/^https:\/\/(?:www\.)?themoviedb\.org\/tv\/(\d+)\/?$/i)?.[1];
+		const tv = tmdbWatchlistURL(tmdbURL)?.match(/\/tv\/(\d+)(\/season\/\d+\/episode\/\d+)?$/);
 		return {
 			id: item.id,
 			title: item.title,
@@ -37,22 +56,28 @@ export async function fetchMovieWatchlist(signal) {
 			largeImage: metadata.poster_url || item.image,
 			overview: item.content_text,
 			tmdbURL,
-			tmdbId: metadata.tmdb_id || seriesID,
+			tmdbId: metadata.tmdb_id || tv?.[1],
 			letterboxdURL: metadata.letterboxd_url,
-			isTVSeries: Boolean(seriesID)
+			isTVSeries: Boolean(tv && !tv[2]),
+			isTVEpisode: Boolean(tv?.[2])
 		};
 	});
 }
 
-export async function addMovieToWatchlist(movie) {
+export async function addMovieToWatchlist(movie, url) {
 	const response = await watchlistRequest({
 		method: "POST",
 		headers: { "Content-Type": "application/json" },
 		body: JSON.stringify({
-			tmdb_url: movie.tmdbURL,
+			url,
 			title: movie.title,
-			poster_url: movie.image
+			poster_url: movie.posterURL || movie.image
 		})
 	});
 	return response.status === 201;
+}
+
+export async function removeMovieFromWatchlist(id) {
+	if (!/^[1-9]\d{0,19}$/.test(id)) throw new Error("Invalid Watchlist item.");
+	await watchlistRequest({ method: "DELETE" }, "/" + id);
 }

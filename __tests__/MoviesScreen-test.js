@@ -12,7 +12,10 @@ import { ContextMenu } from "../src/ContextMenu";
 import { ProfilePostRow } from "../src/ProfilePostRow";
 import { MoviesScreen } from "../src/screens/MoviesScreen";
 import { PostScreen } from "../src/screens/PostScreen";
+import { TVEpisodesScreen } from "../src/screens/TVEpisodesScreen";
+import { TVSeasonsScreen } from "../src/screens/TVSeasonsScreen";
 import epilogueStorage from "../src/Storage";
+import { SwipeableRemoveRow } from "../src/SwipeableRemoveRow";
 
 let mockFocus;
 let mockBlur;
@@ -71,17 +74,18 @@ afterEach(async () => {
 	jest.clearAllMocks();
 });
 
-it("opens blogged movies in the shared detail screen and keeps external listings in the browser", async () => {
+it("opens blogged movies and saves TMDB and Letterboxd Discovery rows to Watchlist", async () => {
 	const postURL = "https://example.com/review";
 	const externalURL = "https://letterboxd.com/film/a-film/";
 	const tmdbURL = "https://www.themoviedb.org/movie/42";
+	const discoveryURL = "https://themoviedb.org/movie/42-a-film/?language=en-US";
 	const postText = `Finished watching: [A blogged movie](${tmdbURL}) 🎬`;
 	const avatar = "https://example.com/avatar.jpg";
 	const poster = "https://example.com/poster.jpg";
 	global.fetch = jest.fn(async () => ({ json: async () => ({
 		items: [
 			{ id: 1, title: "A blogged movie", url: postURL, content_text: "A movie overview.", authors: [{ name: "Blogger", avatar }],
-				_microblog: { link_url: postURL, poster_url: poster, username: "viewer", tmdb_url: tmdbURL,
+				_microblog: { link_url: postURL, poster_url: poster, username: "viewer", tmdb_url: discoveryURL,
 					letterboxd_url: externalURL, post_text: postText } },
 			{ id: 2, title: "A film", url: externalURL, _microblog: { letterboxd_url: externalURL } }
 		]
@@ -93,11 +97,31 @@ it("opens blogged movies in the shared detail screen and keeps external listings
 	expect(navigation.navigate).toHaveBeenCalledWith("PostDetails", {
 		post: { url: postURL, avatar, author: "Blogger", username: "viewer" },
 		movie: expect.objectContaining({ title: "A blogged movie", largeImage: poster, overview: "A movie overview.",
-			tmdbURL, letterboxdURL: externalURL, postText })
+			tmdbURL: discoveryURL, letterboxdURL: externalURL, postText })
 	});
 	expect(InAppBrowser.open).not.toHaveBeenCalled();
 	list.renderItem({ item: list.data[1] }).props.onPress();
 	expect(InAppBrowser.open).toHaveBeenCalledWith(externalURL, { animated: true });
+
+	const [bloggedMenu, letterboxdMenu] = screen.root.findAllByType(ContextMenu).map(menu => menu.props);
+	expect(bloggedMenu.actions.map(action => action.title)).toEqual(["New Post", "Add to Watchlist"]);
+	expect(letterboxdMenu.actions.map(action => action.title)).toEqual(["New Post", "Add to Watchlist"]);
+	await renderer.act(async () => letterboxdMenu.onPress({ nativeEvent: { index: 0 } }));
+	expect(await epilogueStorage.get(keys.currentText)).toContain(`[A film](${externalURL})`);
+
+	const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+	global.fetch.mockResolvedValueOnce({ ok: true, status: 201 });
+	await renderer.act(async () => bloggedMenu.onPress({ nativeEvent: { index: 1 } }));
+	const [url, options] = global.fetch.mock.lastCall;
+	expect(url).toBe("https://micro.blog/movies/watchlist");
+	expect(JSON.parse(options.body)).toEqual({ title: "A blogged movie", url: tmdbURL, poster_url: poster });
+
+	global.fetch.mockResolvedValueOnce({ ok: true, status: 201 });
+	await renderer.act(async () => letterboxdMenu.onPress({ nativeEvent: { index: 1 } }));
+	const [letterboxdEndpoint, letterboxdOptions] = global.fetch.mock.lastCall;
+	expect(letterboxdEndpoint).toBe("https://micro.blog/movies/watchlist");
+	expect(JSON.parse(letterboxdOptions.body)).toEqual({ title: "A film", url: externalURL });
+	expect(alert).toHaveBeenLastCalledWith("Added to Watchlist", "A film");
 
 	global.fetch.mockResolvedValue({ json: async () => ({ items: [
 		{ id: "movie-1", title: "A movie", _microblog: { tmdb_url: tmdbURL, post_text: postText } },
@@ -111,9 +135,9 @@ it("opens blogged movies in the shared detail screen and keeps external listings
 	expect(global.fetch).toHaveBeenLastCalledWith("https://micro.blog/movies/search?q=movie", {
 		headers: { Authorization: "Bearer test-token" }
 	});
-	search.renderItem({ item: search.data[0] }).props.children.props.onPress();
+	search.renderItem({ item: search.data[0] }).props.onPress();
 	expect(navigation.navigate).toHaveBeenLastCalledWith("MovieDetails", { movie: expect.objectContaining({ id: "movie-1", tmdbURL, postText }) });
-	search.renderItem({ item: search.data[1] }).props.children.props.onPress();
+	search.renderItem({ item: search.data[1] }).props.onPress();
 	expect(navigation.navigate).toHaveBeenLastCalledWith("TVSeasons", { movie: expect.objectContaining({ id: "tv-1" }) });
 });
 
@@ -133,10 +157,10 @@ it("starts a new post from search and adds movies and TV shows to the Watchlist 
 		if (url.includes("/movies/search")) return { ok: true, json: async () => ({ items: results }) };
 		if (url !== endpoint) return { ok: true, json: async () => ({ items: [] }) };
 		if (options.method === "POST") {
-			const { title, tmdb_url, poster_url } = JSON.parse(options.body);
+			const movie = JSON.parse(options.body);
 			saved.unshift({
-				id: String(saved.length + 1), title, image: poster_url, url: tmdb_url,
-				_microblog: { tmdb_id: "42", tmdb_url }
+				id: String(saved.length + 1), title: movie.title, image: movie.poster_url, url: movie.url,
+				_microblog: { tmdb_id: "42", tmdb_url: movie.url }
 			});
 			return { ok: true, status: 201 };
 		}
@@ -150,7 +174,7 @@ it("starts a new post from search and adds movies and TV shows to the Watchlist 
 	input.onChangeText("a title");
 	await renderer.act(async () => input.onEndEditing());
 	const list = () => screen.root.findByType(FlatList).props;
-	const resultMenu = index => list().renderItem({ item: list().data[index] }).props;
+	const resultMenu = index => screen.root.findAllByType(ContextMenu)[index].props;
 	for (const index of [0, 1]) {
 		expect(resultMenu(index).actions.map(action => action.title)).toEqual(["New Post", "Add to Watchlist"]);
 	}
@@ -177,8 +201,8 @@ it("starts a new post from search and adds movies and TV shows to the Watchlist 
 	expect(posts).toHaveLength(2);
 	expect(posts[0][1].headers).toMatchObject({ Authorization: "Bearer test-token", "Content-Type": "application/json" });
 	expect(posts.map(([, options]) => JSON.parse(options.body))).toEqual([
-		{ title: "A film", tmdb_url: filmURL, poster_url: poster },
-		{ title: "A series", tmdb_url: seriesURL }
+		{ title: "A film", url: filmURL, poster_url: poster },
+		{ title: "A series", url: seriesURL }
 	]);
 
 	const menu = screen.root.findByType(BookshelfPopupMenu).props;
@@ -196,6 +220,131 @@ it("starts a new post from search and adds movies and TV shows to the Watchlist 
 	list().renderItem({ item: list().data[1] }).props.onPress();
 	expect(navigation.navigate).toHaveBeenLastCalledWith("MovieDetails", {
 		movie: expect.objectContaining({ title: "A film", largeImage: poster })
+	});
+});
+
+it.each(["ios", "android"])("posts and removes saved Watchlist movies from the row menu and swipe action on %s", async platform => {
+	Platform.OS = platform;
+	const endpoint = "https://micro.blog/movies/watchlist";
+	const letterboxdURL = "https://letterboxd.com/film/a-film/";
+	const tmdbId = "9007199254740993";
+	let items = [
+		{ id: "12", title: "A film", _microblog: { letterboxd_url: letterboxdURL } },
+		{ id: tmdbId, title: "A show", _microblog: { tmdb_url: "https://www.themoviedb.org/tv/12" } }
+	];
+	global.fetch = jest.fn(async (url, options) => {
+		if (options.method === "DELETE") {
+			items = items.filter(item => `${endpoint}/${item.id}` !== url);
+			return { ok: true, status: 204 };
+		}
+		return { ok: true, json: async () => ({ items: url === endpoint ? items : [] }) };
+	});
+	const navigation = { navigate: jest.fn(), setOptions: jest.fn() };
+	await renderer.act(async () => { screen = renderer.create(<MoviesScreen navigation={navigation} />); });
+	const picker = screen.root.findByType(BookshelfPopupMenu).props;
+	await renderer.act(async () => picker.onSelect(picker.bookshelves.find(view => view.id === "watchlist")));
+
+	const rows = () => screen.root.findAllByType(SwipeableRemoveRow);
+	const filmRow = rows()[0];
+	const menu = filmRow.findByType(platform === "ios" ? ContextMenu : MenuView).props;
+	expect(menu.actions.map(action => action.title)).toEqual(["New Post", "Remove"]);
+	expect(menu.actions[1].attributes.destructive).toBe(true);
+	const selectMenuItem = (index, event) => platform === "ios"
+		? menu.onPress({ nativeEvent: { index } })
+		: menu.onPressAction({ nativeEvent: { event } });
+	if (platform === "android") {
+		await renderer.act(async () => filmRow.find(node => typeof node.props.onLongPress === "function").props.onLongPress());
+		expect(mockShowMenu).toHaveBeenCalledTimes(1);
+		expect(navigation.navigate).not.toHaveBeenCalled();
+	}
+
+	await renderer.act(async () => selectMenuItem(0, "post"));
+	expect(await epilogueStorage.get(keys.currentText)).toBe(`Watched: [A film](${letterboxdURL}) 🍿`);
+	expect(navigation.navigate).toHaveBeenCalledWith("Post", { books: [] });
+
+	const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+	global.fetch.mockResolvedValueOnce({ ok: false, json: async () => ({ error: "Try again later" }) });
+	await renderer.act(async () => selectMenuItem(1, "remove"));
+	expect(rows()).toHaveLength(2);
+	expect(alert).toHaveBeenCalledWith("Couldn’t remove from Watchlist", "Try again later");
+
+	await renderer.act(async () => selectMenuItem(1, "remove"));
+	expect(rows()).toHaveLength(1);
+	expect(global.fetch).toHaveBeenLastCalledWith(endpoint + "/12", expect.objectContaining({
+		method: "DELETE", headers: expect.objectContaining({ Authorization: "Bearer test-token" })
+	}));
+
+	const trash = rows()[0].findByType(RectButton);
+	expect(trash.findAllByProps({ accessibilityLabel: "Remove from Watchlist" })).not.toHaveLength(0);
+	await renderer.act(async () => trash.props.onPress());
+	expect(global.fetch).toHaveBeenLastCalledWith(endpoint + "/" + tmdbId, expect.objectContaining({ method: "DELETE" }));
+	expect(screen.root.findByType(FlatList).props.data).toEqual([]);
+});
+
+it("prefills posts for seasons and episodes and saves individual episodes to Watchlist", async () => {
+	const seriesURL = "https://www.themoviedb.org/tv/42";
+	const episodeURL = seriesURL + "/season/2/episode/1";
+	const seasonPost = `Watched: [A show Season 2](${seriesURL}/season/2) 📺`;
+	const episodePost = `Watched: [A show S2E1, Pilot](${episodeURL}) 📺`;
+	const episodeTitle = "A show S2E1: Pilot";
+	const poster = "https://image.tmdb.org/t/p/w185/episode.jpg";
+	const endpoint = "https://micro.blog/movies/watchlist";
+	const saved = [];
+	global.fetch = jest.fn(async (url, options) => {
+		if (options.method === "POST") {
+			saved.push({ id: "episode", title: episodeTitle, image: poster, _microblog: { tmdb_url: episodeURL } });
+			return { ok: true, status: 201 };
+		}
+		const feeds = {
+			"https://micro.blog/movies/discover/42": {
+				items: [{ id: "season", title: "Season 2", _microblog: { season_number: 2, post_text: seasonPost } }]
+			},
+			"https://micro.blog/movies/discover/42/seasons/2": {
+				items: [{ id: "episode", title: episodeTitle, image: "https://micro.blog/photos/100x/episode.jpg",
+					_microblog: { tmdb_url: episodeURL, post_text: episodePost, still_url: poster } }]
+			},
+			[endpoint]: { items: saved }
+		};
+		return { ok: true, json: async () => feeds[url] || { items: [] } };
+	});
+	const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+	const navigation = {
+		navigate: jest.fn(),
+		setOptions: jest.fn(),
+		addListener: (_event, callback) => {
+			callback();
+			return () => {};
+		}
+	};
+	const route = { params: { movie: { title: "A show", tmdbId: "42", tmdbURL: seriesURL } } };
+	await renderer.act(async () => { screen = renderer.create(<TVSeasonsScreen navigation={navigation} route={route} />); });
+	const seasonMenu = screen.root.findByType(ContextMenu).props;
+	expect(seasonMenu.actions.map(action => action.title)).toEqual(["New Post"]);
+	await renderer.act(async () => seasonMenu.onPress({ nativeEvent: { index: 0 } }));
+	expect(await epilogueStorage.get(keys.currentText)).toBe(seasonPost);
+	seasonMenu.children.props.onPress();
+	const [screenName, episodeListParams] = navigation.navigate.mock.lastCall;
+	expect(screenName).toBe("TVEpisodes");
+
+	await renderer.act(async () => screen.update(<TVEpisodesScreen navigation={navigation} route={{ params: episodeListParams }} />));
+	const episodeMenu = screen.root.findByType(ContextMenu).props;
+	expect(episodeMenu.actions.map(action => action.title)).toEqual(["New Post", "Add to Watchlist"]);
+	await renderer.act(async () => episodeMenu.onPress({ nativeEvent: { index: 0 } }));
+	expect(await epilogueStorage.get(keys.currentText)).toBe(episodePost);
+	await renderer.act(async () => episodeMenu.onPress({ nativeEvent: { index: 1 } }));
+	expect(alert).toHaveBeenCalledWith("Added to Watchlist", episodeTitle);
+	expect(global.fetch).toHaveBeenLastCalledWith(endpoint, expect.objectContaining({
+		method: "POST",
+		body: JSON.stringify({ url: episodeURL, title: episodeTitle, poster_url: poster })
+	}));
+
+	await renderer.act(async () => screen.update(<MoviesScreen navigation={navigation} />));
+	const menu = screen.root.findByType(BookshelfPopupMenu).props;
+	await renderer.act(async () => menu.onSelect(menu.bookshelves.find(view => view.id === "watchlist")));
+	const list = screen.root.findByType(FlatList).props;
+	list.renderItem({ item: list.data[0] }).props.onPress();
+	expect(navigation.navigate).toHaveBeenLastCalledWith("TVEpisodeDetails", {
+		episode: expect.objectContaining({ title: episodeTitle, tmdbURL: episodeURL, largeImage: poster })
 	});
 });
 
