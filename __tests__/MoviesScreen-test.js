@@ -1,5 +1,5 @@
 import React from "react";
-import { Alert, FlatList, Platform, Share, TextInput } from "react-native";
+import { Alert, FlatList, Modal, Platform, Share, Text, TextInput } from "react-native";
 import { MenuView } from "@react-native-menu/menu";
 import { InAppBrowser } from "react-native-inappbrowser-reborn";
 import { RectButton } from "react-native-gesture-handler";
@@ -29,7 +29,7 @@ jest.mock("@react-navigation/native", () => ({
 }));
 jest.mock("../src/ProfileHeaderButton", () => ({ useProfileHeader: jest.fn() }));
 jest.mock("@react-navigation/elements", () => ({ useHeaderHeight: () => 0 }));
-jest.mock("../src/Storage", () => ({ get: jest.fn(), set: jest.fn() }));
+jest.mock("../src/Storage", () => ({ get: jest.fn(), set: jest.fn(), remove: jest.fn() }));
 jest.mock("react-native-safe-area-context", () => ({
 	useSafeAreaInsets: () => ({ top: 0, left: 0, right: 0, bottom: 0 })
 }));
@@ -60,6 +60,7 @@ beforeEach(() => {
 	};
 	epilogueStorage.get.mockImplementation(async key => settings[key]);
 	epilogueStorage.set.mockImplementation(async (key, value) => { settings[key] = value; });
+	epilogueStorage.remove.mockImplementation(async key => { delete settings[key]; });
 });
 
 afterEach(async () => {
@@ -110,10 +111,92 @@ it("opens blogged movies in the shared detail screen and keeps external listings
 	expect(global.fetch).toHaveBeenLastCalledWith("https://micro.blog/movies/search?q=movie", {
 		headers: { Authorization: "Bearer test-token" }
 	});
-	search.renderItem({ item: search.data[0] }).props.onPress();
+	search.renderItem({ item: search.data[0] }).props.children.props.onPress();
 	expect(navigation.navigate).toHaveBeenLastCalledWith("MovieDetails", { movie: expect.objectContaining({ id: "movie-1", tmdbURL, postText }) });
-	search.renderItem({ item: search.data[1] }).props.onPress();
+	search.renderItem({ item: search.data[1] }).props.children.props.onPress();
 	expect(navigation.navigate).toHaveBeenLastCalledWith("TVSeasons", { movie: expect.objectContaining({ id: "tv-1" }) });
+});
+
+it("starts a new post from search and adds movies and TV shows to the Watchlist feed", async () => {
+	Platform.OS = "android";
+	const endpoint = "https://micro.blog/movies/watchlist";
+	const poster = "https://image.tmdb.org/t/p/w185/poster.jpg";
+	const filmURL = "https://www.themoviedb.org/movie/42";
+	const seriesURL = "https://www.themoviedb.org/tv/42";
+	const seriesPost = `Finished watching: [A series](${seriesURL}) 📺`;
+	const results = [
+		{ id: "movie-42", title: "A film", image: poster, _microblog: { tmdb_url: filmURL } },
+		{ id: "tv-42", title: "A series", _microblog: { tmdb_url: seriesURL, post_text: seriesPost } }
+	];
+	const saved = [];
+	global.fetch = jest.fn(async (url, options) => {
+		if (url.includes("/movies/search")) return { ok: true, json: async () => ({ items: results }) };
+		if (url !== endpoint) return { ok: true, json: async () => ({ items: [] }) };
+		if (options.method === "POST") {
+			const { title, tmdb_url, poster_url } = JSON.parse(options.body);
+			saved.unshift({
+				id: String(saved.length + 1), title, image: poster_url, url: tmdb_url,
+				_microblog: { tmdb_id: "42", tmdb_url }
+			});
+			return { ok: true, status: 201 };
+		}
+		return { ok: true, json: async () => ({ items: saved }) };
+	});
+
+	const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+	const navigation = { navigate: jest.fn(), setOptions: jest.fn() };
+	await renderer.act(async () => { screen = renderer.create(<MoviesScreen navigation={navigation} />); });
+	const input = screen.root.findByType(TextInput).props;
+	input.onChangeText("a title");
+	await renderer.act(async () => input.onEndEditing());
+	const list = () => screen.root.findByType(FlatList).props;
+	const resultMenu = index => list().renderItem({ item: list().data[index] }).props;
+	for (const index of [0, 1]) {
+		expect(resultMenu(index).actions.map(action => action.title)).toEqual(["New Post", "Add to Watchlist"]);
+	}
+	const searchRow = screen.root.findAllByType(ContextMenu)[0];
+	const rowPressable = searchRow.find(node => typeof node.props.onLongPress === "function");
+	await renderer.act(async () => rowPressable.props.onLongPress({ nativeEvent: { pageX: 100, pageY: 200 } }));
+	const menuModal = searchRow.findByType(Modal);
+	expect(menuModal.props.visible).toBe(true);
+	expect(menuModal.findAllByType(Text).map(label => label.props.children)).toEqual(["New Post", "Add to Watchlist"]);
+	expect(navigation.navigate).not.toHaveBeenCalled();
+	await renderer.act(async () => menuModal.props.onRequestClose());
+
+	await epilogueStorage.set(keys.currentPostURL, "https://example.com/old-post");
+	await renderer.act(async () => resultMenu(1).onPress({ nativeEvent: { index: 0 } }));
+	expect(await epilogueStorage.get(keys.currentText)).toBe(seriesPost);
+	expect(await epilogueStorage.get(keys.currentPostURL)).toBeUndefined();
+	expect(navigation.navigate).toHaveBeenCalledWith("Post", { books: [] });
+
+	for (const index of [0, 1]) {
+		await renderer.act(async () => resultMenu(index).onPress({ nativeEvent: { index: 1 } }));
+		expect(alert).toHaveBeenLastCalledWith("Added to Watchlist", results[index].title);
+	}
+	const posts = global.fetch.mock.calls.filter(([url, options]) => url === endpoint && options.method === "POST");
+	expect(posts).toHaveLength(2);
+	expect(posts[0][1].headers).toMatchObject({ Authorization: "Bearer test-token", "Content-Type": "application/json" });
+	expect(posts.map(([, options]) => JSON.parse(options.body))).toEqual([
+		{ title: "A film", tmdb_url: filmURL, poster_url: poster },
+		{ title: "A series", tmdb_url: seriesURL }
+	]);
+
+	const menu = screen.root.findByType(BookshelfPopupMenu).props;
+	await renderer.act(async () => menu.onSelect(menu.bookshelves.find(view => view.id === "watchlist")));
+	expect(global.fetch).toHaveBeenLastCalledWith(endpoint, {
+		headers: { Authorization: "Bearer test-token", Accept: "application/feed+json, application/json" },
+		signal: expect.anything()
+	});
+	expect(screen.root.findAllByType(TextInput)).toHaveLength(0);
+	expect(list().data.map(item => item.title)).toEqual(["A series", "A film"]);
+	list().renderItem({ item: list().data[0] }).props.onPress();
+	expect(navigation.navigate).toHaveBeenLastCalledWith("TVSeasons", {
+		movie: expect.objectContaining({ title: "A series", tmdbId: "42" })
+	});
+	list().renderItem({ item: list().data[1] }).props.onPress();
+	expect(navigation.navigate).toHaveBeenLastCalledWith("MovieDetails", {
+		movie: expect.objectContaining({ title: "A film", largeImage: poster })
+	});
 });
 
 it("switches between discovery and watched posts and refetches watched posts after invalidation", async () => {
@@ -159,7 +242,7 @@ it("switches between discovery and watched posts and refetches watched posts aft
 		await renderer.act(async () => menu().onSelect(menu().bookshelves[index]));
 	};
 	expect(title()).toBe("Movies");
-	expect(menu().bookshelves.map(item => item.title)).toEqual(["Movies", "Watched"]);
+	expect(menu().bookshelves.map(item => item.title)).toEqual(["Movies", "Watched", "Watchlist"]);
 	expect(list().data.map(item => item.id)).toEqual(["discover"]);
 
 	await select(1);

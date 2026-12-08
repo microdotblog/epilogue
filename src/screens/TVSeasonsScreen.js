@@ -7,6 +7,7 @@ import { MOVIE_POSTER_HEIGHT, MOVIE_POSTER_WIDTH } from "../Styles";
 import { useEpilogueStyle } from "../hooks/useEpilogueStyle";
 import epilogueStorage from "../Storage";
 import { Icon } from "../Icon";
+import { startMoviePost } from "../MoviePost";
 
 export function TVSeasonsScreen({ navigation, route }) {
 	const styles = useEpilogueStyle();
@@ -17,9 +18,15 @@ export function TVSeasonsScreen({ navigation, route }) {
 	const tmdbId = show?.tmdbId;
 
 	React.useEffect(() => {
-		navigation.setOptions({ title: titleForShow(show?.title) });
-		setupPostButton(show?.postText);
-	}, [navigation, show]);
+		navigation.setOptions({
+			title: titleForShow(show?.title),
+			headerRight: () => (
+				<Pressable onPress={() => startMoviePost(navigation, show)} hitSlop={10}>
+					<Icon name="publish" color={is_dark ? "#FFFFFF" : "#000000"} size={18} style={styles.navbarNewIcon} accessibilityLabel="new post" />
+				</Pressable>
+			)
+		});
+	}, [navigation, show, styles, is_dark]);
 
 	React.useEffect(() => {
 		const unsubscribe = navigation.addListener("focus", () => {
@@ -79,24 +86,6 @@ export function TVSeasonsScreen({ navigation, route }) {
 		}
 
 		return words.slice(0, 2).join(" ") + "...";
-	}
-
-	function setupPostButton(text) {
-		navigation.setOptions({
-			headerRight: () => (
-				<Pressable onPress={() => { startPost(text); }} hitSlop={10}>
-					<Icon name="publish" color={is_dark ? "#FFFFFF" : "#000000"} size={18} style={styles.navbarNewIcon} accessibilityLabel="new post" />
-				</Pressable>
-			)
-		});
-	}
-
-	function startPost(text) {
-		epilogueStorage.set(keys.currentTitle, "");
-		epilogueStorage.set(keys.currentText, text || "");
-		epilogueStorage.set(keys.currentTextExtra, "");
-		epilogueStorage.remove(keys.currentPostURL);
-		navigation.navigate("Post", { books: [] });
 	}
 
 	function onSelectSeason(item) {
