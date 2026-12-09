@@ -6,6 +6,7 @@ import Clipboard from '@react-native-clipboard/clipboard';
 import FastImage from "react-native-fast-image";
 
 import { ContextMenu } from "../ContextMenu";
+import { BestSellerIcon } from "../BestSellerIcon";
 import { keys } from "../Constants";
 import { useEpilogueStyle } from "../hooks/useEpilogueStyle";
 import { useShareSheet } from "../hooks/useShareSheet";
@@ -17,7 +18,7 @@ import { booksFromJSONFeed, readBookshelfIDsContainingBook, refreshAllBookshelfC
 
 const discoverSources = [
 	{ id: "microblog", label: "Recently blogged on Micro.blog", icon: require("../../images/mb.png"), url: "https://micro.blog/posts/discover/books" },
-	{ id: "nyt", label: "New York Times bestsellers", icon: require("../../images/nyt.png"), url: "https://micro.blog/posts/discover/books/bestsellers" }
+	{ id: "nyt", label: "Best Sellers", IconComponent: BestSellerIcon, url: "https://micro.blog/posts/discover/books/bestsellers" }
 ];
 
 export function DiscoverScreen({ navigation }) {		
@@ -54,12 +55,16 @@ export function DiscoverScreen({ navigation }) {
 						accessibilityLabel={item.label} accessibilityState={{ selected: source === item.id }}
 						onPress={() => selectSource(item.id)} style={[sourceStyles.segment,
 							source === item.id && { backgroundColor: dark ? "#636366" : "white" }]}>
-						<Image source={item.icon} style={sourceStyles.icon} />
+						{item.IconComponent ? (
+							<item.IconComponent size={24} color={dark ? "#FFFFFF" : "#000000"} />
+						) : (
+							<Image source={item.icon} style={sourceStyles.icon} />
+						)}
 					</Pressable>
 				))}
 			</View>
 		);
-		const headerTitle = source === "nyt" ? "NYT Best Sellers" : "Recently Blogged";
+		const headerTitle = source === "nyt" ? "Best Sellers" : "Recently Blogged";
 		navigation.setOptions(Platform.OS === "ios" ? {
 			headerTitle,
 			unstable_headerRightItems: () => [{ type: "custom", element: selector, hidesSharedBackground: true }]

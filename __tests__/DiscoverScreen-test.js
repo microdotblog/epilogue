@@ -127,7 +127,7 @@ it("switches feeds and uses the selected source for refresh and focus", async ()
 	await renderer.act(async () => sourceButton(navigation, "nyt").props.onPress());
 	expect(global.fetch).toHaveBeenLastCalledWith("https://micro.blog/posts/discover/books/bestsellers");
 	expect(sourceButton(navigation, "nyt").props.accessibilityState.selected).toBe(true);
-	expect(navigation.setOptions.mock.calls.at(-1)[0].headerTitle).toBe("NYT Best Sellers");
+	expect(navigation.setOptions.mock.calls.at(-1)[0].headerTitle).toBe("Best Sellers");
 	expect(screen.root.findByType(FlatList).props.data).toEqual([bestseller]);
 	await renderer.act(async () => screen.root.findByType(FlatList).props.refreshControl.props.onRefresh());
 	await renderer.act(async () => focus());
