@@ -1,5 +1,5 @@
 import React, { useRef, useState } from "react";
-import { ActivityIndicator, Alert, Animated, DeviceEventEmitter, FlatList, Image, Keyboard, Platform, Text, TextInput, useColorScheme, View } from "react-native";
+import { ActivityIndicator, Alert, Animated, DeviceEventEmitter, FlatList, Image, Keyboard, Platform, Pressable, Text, TextInput, useColorScheme, View } from "react-native";
 import { useFocusEffect, useScrollToTop } from "@react-navigation/native";
 import { InAppBrowser } from 'react-native-inappbrowser-reborn'
 import FastImage from "react-native-fast-image";
@@ -37,6 +37,7 @@ export function MoviesScreen({ navigation }) {
 
 	const [ movies, setMovies ] = useState([]);
 	const [ loading, setLoading ] = useState(true);
+	const [ moviesError, setMoviesError ] = useState(false);
 	const [ refreshing, setRefreshing ] = useState(false);
 	const searchTextRef = useRef("");
 	const submittedQueryRef = useRef("");
@@ -169,6 +170,7 @@ export function MoviesScreen({ navigation }) {
 		const requestID = Symbol();
 		activeMoviesRequestRef.current = requestID;
 		setRefreshing(refresh);
+		setMoviesError(false);
 		setLoading(!refresh);
 		try {
 			const token = await epilogueStorage.get(keys.authToken);
@@ -223,6 +225,7 @@ export function MoviesScreen({ navigation }) {
 		catch {
 			if (requestID === activeMoviesRequestRef.current) {
 				hasLoadedMoviesRef.current = false;
+				setMoviesError(true);
 				if (!refresh) setMovies([]);
 			}
 		}
@@ -411,14 +414,14 @@ export function MoviesScreen({ navigation }) {
 								<Text style={{ color: "#8a8a8a", flex: 1 }} numberOfLines={1}>{item.username ? "@" + item.username : ""}{(item.username && item.hostname) ? " \u2022 " : ""}{item.hostname}</Text>
 							</View>
 						) : (
-							item.username ? <Text style={{ color: "#5f5f5f", marginTop: 2 }}>@{item.username}</Text> : null
+							item.username ? <Text style={[styles.movieSecondary, { marginTop: 2 }]}>@{item.username}</Text> : null
 						)}
 						{(item.year || item.director) ? (
-							<Text style={{ color: "#5f5f5f", marginTop: 2 }}>
+							<Text style={[styles.movieSecondary, { marginTop: 2 }]}>
 								{item.year}{(item.year && item.director) ? " \u2022 " : ""}{item.director ? "Directed by " + item.director : ""}
 							</Text>
 						) : null}
-						{item.seasonsCount > 0 ? <Text style={{ color: "#5f5f5f", marginTop: 2 }}>{item.seasonsCount} season{item.seasonsCount == 1 ? "" : "s"}</Text> : null}
+						{item.seasonsCount > 0 ? <Text style={[styles.movieSecondary, { marginTop: 2 }]}>{item.seasonsCount} season{item.seasonsCount == 1 ? "" : "s"}</Text> : null}
 					</View>
 				</View>
 			</MovieRow>
@@ -431,7 +434,9 @@ export function MoviesScreen({ navigation }) {
 			showSpinner: loading,
 			refreshing,
 			onRefresh: () => loadMovies(submittedQueryRef.current, true),
-			renderItem: renderMovie
+			renderItem: renderMovie,
+			error: moviesError,
+			emptyMessage: moviesError ? null : "No movies found."
 		},
 		watched: {
 			data: watchedPosts,
@@ -486,6 +491,14 @@ export function MoviesScreen({ navigation }) {
 					refreshing={list.refreshing}
 					onRefresh={list.onRefresh}
 					onScrollBeginDrag={isMovies ? hideCreditsPane : undefined}
+					ListHeaderComponent={list.error ? (
+						<View style={{ padding: 20, alignItems: "center" }}>
+							<Text style={styles.profilePostText}>Couldn’t load movies. Please try again.</Text>
+							<Pressable accessibilityRole="button" onPress={list.onRefresh} style={{ padding: 12 }}>
+								<Text style={styles.navbarSubmit}>Retry</Text>
+							</Pressable>
+						</View>
+					) : null}
 					ListEmptyComponent={list.emptyMessage ? (
 						<Text style={[styles.profilePostText, { padding: 20, textAlign: "center" }]}>
 							{list.emptyMessage}

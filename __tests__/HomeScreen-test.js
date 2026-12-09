@@ -722,3 +722,39 @@ describe("authorization return links", () => {
 		expect(remove_listener).toHaveBeenCalledTimes(1);
 	});
 });
+
+it("shows saved books on an offline cold launch and retries without clearing them", async () => {
+  const initialURL = jest.spyOn(Linking, "getInitialURL").mockResolvedValue(null);
+  const listener = jest.spyOn(Linking, "addEventListener").mockReturnValue({ remove: jest.fn() });
+  const RNFS = require("react-native-fs");
+  const shelf = { id: "1", title: "Currently reading", books_count: "1 book" };
+  await seedHomeStorage([shelf], shelf);
+  await AsyncStorage.removeItem(keys.currentSearch);
+  const read = jest.spyOn(RNFS, "readFile").mockResolvedValue(JSON.stringify({ items: [{ id: "b1", title: "Saved book", content_text: "", image: "", _microblog: { isbn: "123" } }] }));
+  const previousFetch = global.fetch;
+  global.fetch = jest.fn().mockRejectedValue(new Error("offline"));
+  const { navigation, focus } = navigationHarness();
+  let screen;
+  try {
+    await renderer.act(async () => { screen = createHomeScreen(navigation); });
+    await renderer.act(async () => { focus(); await flushAsyncWork(); });
+    const list = () => screen.root.findByType(FlatList);
+    expect(list().props.data[0].title).toBe("Saved book");
+    expect(list().props.ListHeaderComponent).not.toBeNull();
+    global.fetch.mockImplementation(async url => ({ ok: true, json: async () => ({ items: url.endsWith("/bookshelves")
+      ? [{ id: "1", title: shelf.title, _microblog: { books_count: 1 } }]
+      : [{ id: "b2", title: "Updated book", image: "", _microblog: { isbn: "456" } }] }) }));
+    await renderer.act(async () => {
+      list().props.ListHeaderComponent.props.children[1].props.onPress();
+      await flushAsyncWork();
+    });
+    expect(list().props.data[0].title).toBe("Updated book");
+    expect(list().props.ListHeaderComponent).toBeNull();
+  } finally {
+    await renderer.act(async () => screen?.unmount());
+    global.fetch = previousFetch;
+    read.mockRestore();
+    initialURL.mockRestore();
+    listener.mockRestore();
+  }
+});

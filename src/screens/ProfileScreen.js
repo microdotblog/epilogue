@@ -267,7 +267,7 @@ export function ProfileScreen({ navigation }) {
 			keys.currentSearch, keys.currentText, keys.currentPostURL,
 			keys.allBookshelves, keys.meURL, keys.authState, keys.authURL,
 			keys.tokenURL, keys.micropubURL, keys.micropubToken,
-			keys.lastMicropubToken, keys.appleUserID, keys.appleIdentityToken
+			keys.lastMicropubToken, keys.appleUserID, keys.appleIdentityToken, keys.notesKey
 		].map(key => epilogueStorage.remove(key)));
 	}
 

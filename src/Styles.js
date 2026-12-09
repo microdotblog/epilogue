@@ -634,6 +634,9 @@ export const light = StyleSheet.create({
 	bookDetailsPageCount: {
 		marginTop: 15
 	},
+	movieSecondary: {
+		color: "#5f5f5f"
+	},
 	movieTitle: {
 		fontSize: 14
 	},
@@ -1325,6 +1328,9 @@ export const dark = StyleSheet.create({
 	},
 	bookDetailsDescription: {
 		color: "#E5E7EB"
+	},
+	movieSecondary: {
+		color: "#BBC1C7"
 	},
 	movieTitle: {
 		color: "#FFF"

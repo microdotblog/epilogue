@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import type { Node } from "react";
-import { ActivityIndicator, Pressable, Button, Image, FlatList, StyleSheet, Text, SafeAreaView, View, ScrollView, Share, Platform, useColorScheme, Animated } from "react-native";
+import { Alert, ActivityIndicator, Pressable, Button, Image, FlatList, StyleSheet, Text, SafeAreaView, View, ScrollView, Share, Platform, useColorScheme, Animated } from "react-native";
 import { InAppBrowser } from 'react-native-inappbrowser-reborn'
 
 import { ContextMenu } from "../ContextMenu";
@@ -23,6 +23,7 @@ export function BookDetailsScreen({ route, navigation, post = route.params?.post
 	const is_dark = (useColorScheme() == "dark");
 	const [ data, setData ] = useState();
 	const [ progressAnimating, setProgressAnimating ] = useState(false);
+	const savingBookshelf = React.useRef(false);
 	const [ menuActions, setMenuActions] = useState([])	
 	const [ notes, setNotes] = useState([])
 	const [ hasSecretKey, setHasSecretKey ] = useState(false)	
@@ -257,65 +258,40 @@ export function BookDetailsScreen({ route, navigation, post = route.params?.post
 		}
 	}
 	
-	function addToBookshelf(bookshelf_id) {
-		if (is_search) {
-			copyToBookshelf(bookshelf_id);
-		}
-		else {
-			assignToBookshelf(bookshelf_id);
+	async function addToBookshelf(bookshelf_id) {
+		if (savingBookshelf.current) return;
+		savingBookshelf.current = true;
+		setProgressAnimating(true);
+		try {
+			const form = new FormData();
+			if (is_search) {
+				form.append("isbn", isbn);
+				form.append("title", title);
+				form.append("author", author);
+				form.append("cover_url", image);
+				form.append("bookshelf_id", bookshelf_id);
+			} else {
+				form.append("book_id", id);
+			}
+			const token = await epilogueStorage.get(keys.authToken);
+			const url = is_search ? "https://micro.blog/books" : "https://micro.blog/books/bookshelves/" + bookshelf_id + "/assign";
+			const response = await fetch(url, {
+				method: "POST",
+				body: form,
+				headers: { Authorization: "Bearer " + token }
+			});
+			if (!response.ok) throw new Error("Could not update bookshelf");
+			refreshAllBookshelfCachesInBackground();
+			if (is_search) await epilogueStorage.remove(keys.currentSearch);
+			navigation.goBack();
+		} catch {
+			Alert.alert("Couldn’t update bookshelf", "Please try again.");
+		} finally {
+			savingBookshelf.current = false;
+			setProgressAnimating(false);
 		}
 	}
 
-	function assignToBookshelf(bookshelf_id) {
-		let form = new FormData();
-		form.append("book_id", id);
-		
-		epilogueStorage.get("auth_token").then(auth_token => {
-			var options = {
-				method: "POST",
-				body: form,
-				headers: {
-					"Authorization": "Bearer " + auth_token
-				}
-			};
-		
-			setProgressAnimating(true);
-		
-			fetch("https://micro.blog/books/bookshelves/" + bookshelf_id + "/assign", options).then(response => response.json()).then(data => {
-				refreshAllBookshelfCachesInBackground();
-				navigation.goBack();
-			});
-		});
-	}
-	
-	function copyToBookshelf(bookshelf_id) {
-		let form = new FormData();
-		form.append("isbn", isbn);
-		form.append("title", title);
-		form.append("author", author);
-		form.append("cover_url", image);
-		form.append("bookshelf_id", bookshelf_id);
-		
-		epilogueStorage.get("auth_token").then(auth_token => {
-			var options = {
-				method: "POST",
-				body: form,
-				headers: {
-					"Authorization": "Bearer " + auth_token
-				}
-			};
-		
-			setProgressAnimating(true);
-		
-			fetch("https://micro.blog/books", options).then(response => response.json()).then(data => {
-				refreshAllBookshelfCachesInBackground();
-				epilogueStorage.remove(keys.currentSearch).then(() => {
-					navigation.goBack();
-				});
-			});
-		});
-	}
-	
 	function showDatePicker() {
 		let params = {
 			id: id,
@@ -553,7 +529,7 @@ export function BookDetailsScreen({ route, navigation, post = route.params?.post
 						if (shelf.type != "loans" && shelf.type != "holds") {
 							const is_on_bookshelf = bookIsOnBookshelf(shelf);
 							return (
-								<Pressable key={shelf.id} onPress={() => { addToBookshelf(shelf.id); }} style={({ pressed }) => [
+								<Pressable key={shelf.id} disabled={progressAnimating} onPress={() => { addToBookshelf(shelf.id); }} style={({ pressed }) => [
 									styles.bookDetailsButton,
 									(pressed ? styles.bookDetailsButtonPressed : styles.bookDetailsButton)
 								]}>

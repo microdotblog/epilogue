@@ -114,8 +114,8 @@ export function TVSeasonsScreen({ navigation, route }) {
 					)}
 					<View style={{ flex: 1 }}>
 						<Text style={styles.movieTitle} numberOfLines={2}>{item.title}</Text>
-						{item.year ? <Text style={{ color: "#5f5f5f", marginTop: 2 }}>{item.year}</Text> : null}
-						{item.episodesCount ? <Text style={{ color: "#5f5f5f", marginTop: 2 }}>{item.episodesCount} episode{item.episodesCount === 1 ? "" : "s"}</Text> : null}
+						{item.year ? <Text style={[styles.movieSecondary, { marginTop: 2 }]}>{item.year}</Text> : null}
+						{item.episodesCount ? <Text style={[styles.movieSecondary, { marginTop: 2 }]}>{item.episodesCount} episode{item.episodesCount === 1 ? "" : "s"}</Text> : null}
 					</View>
 				</View>
 			</MovieRow>
@@ -135,7 +135,7 @@ export function TVSeasonsScreen({ navigation, route }) {
 					renderItem={renderSeason}
 					ListEmptyComponent={() => (
 						<View style={{ padding: 20 }}>
-							<Text style={{ textAlign: "center", color: "#5f5f5f" }}>No seasons found.</Text>
+							<Text style={[styles.movieSecondary, { textAlign: "center" }]}>No seasons found.</Text>
 						</View>
 					)}
 				/>

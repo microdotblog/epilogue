@@ -63,6 +63,8 @@ export function HomeScreen({ navigation }) {
 	const [ currentBookshelfID, setCurrentBookshelfID ] = useState();
 	const [ pendingBookshelfID, setPendingBookshelfID ] = useState(null);
 	const [ isLoadingBooks, setIsLoadingBooks ] = useState(false);
+	const [ booksError, setBooksError ] = useState(false);
+	const hydratedBooks = useRef(false);
 	const [ isSearching, setIsSearching ] = useState(false);
 	const searchFieldRef = useRef();
 	const booksListRef = useRef(null);
@@ -174,6 +176,7 @@ export function HomeScreen({ navigation }) {
 		epilogueStorage.get(keys.authToken).then(async auth_token => {
 			if ((auth_token == null) || (auth_token.length == 0)) {
 				currentBookshelfRef.current = null;
+				hydratedBooks.current = false;
 				refreshLibbyShelvesRef.current = false;
 				setPendingBookshelf(null);
 				booksRequestRef.current += 1;
@@ -198,6 +201,11 @@ export function HomeScreen({ navigation }) {
 				const currentSearch = await epilogueStorage.get(keys.currentSearch);
 				if (!currentSearch) {
 					searchFieldRef.current?.clear();
+					if (!hydratedBooks.current) {
+						hydratedBooks.current = true;
+						await hydrateSavedBooks(auth_token);
+						if (await epilogueStorage.get(keys.currentSearch) || await epilogueStorage.get(keys.authToken) !== auth_token) return;
+					}
 					loadBookshelves(navigation);
 				}
 			}
@@ -387,6 +395,7 @@ export function HomeScreen({ navigation }) {
 		const request_id = booksRequestRef.current + 1;
 		booksRequestRef.current = request_id;
 		setIsLoadingBooks(true);
+		setBooksError(false);
 		
 		return epilogueStorage.get(keys.authToken).then(auth_token => {
 			var options = {
@@ -395,11 +404,15 @@ export function HomeScreen({ navigation }) {
 				}
 			};
 						
-			return fetch("https://micro.blog/books/bookshelves/" + bookshelf_id, options).then(response => response.json()).then(data => {
+			return fetch("https://micro.blog/books/bookshelves/" + bookshelf_id, options).then(response => {
+				if (response.ok === false) throw new Error("Could not load books");
+				return response.json();
+			}).then(data => {
 				if (booksRequestRef.current != request_id) {
 					return;
 				}
 
+				if (!Array.isArray(data.items)) throw new Error("Invalid bookshelf response");
 				cacheBookshelfDataForID(bookshelf_id, data);
 				const source_bookshelf = typeof bookshelf == "object" ? bookshelf : null;
 				const new_books = booksFromJSONFeed(data, source_bookshelf);
@@ -409,6 +422,7 @@ export function HomeScreen({ navigation }) {
 				handler();
 			});		
 		}).catch(() => {
+			if (booksRequestRef.current == request_id) setBooksError(true);
 			if (booksRequestRef.current == request_id && String(pendingBookshelfRef.current?.id) == String(bookshelf_id)) {
 				setPendingBookshelf(null);
 			}
@@ -417,6 +431,28 @@ export function HomeScreen({ navigation }) {
 				setIsLoadingBooks(false);
 			}
 		});
+	}
+
+	async function hydrateSavedBooks(token) {
+		const requestID = booksRequestRef.current;
+		try {
+			const shelf = await epilogueStorage.get(keys.currentBookshelf);
+			if (!shelf) return;
+			const data = await readLatestBooksCache();
+			const [currentToken, search] = await Promise.all([
+				epilogueStorage.get(keys.authToken), epilogueStorage.get(keys.currentSearch)
+			]);
+			// A slow disk read must not replace a newer download, shelf selection,
+			// search, or another account's books.
+			if (requestID !== booksRequestRef.current || currentToken !== token || search || pendingBookshelfRef.current) return;
+			if (currentBookshelfRef.current && String(currentBookshelfRef.current.id) !== String(shelf.id)) return;
+			if (!Array.isArray(data.items)) return;
+			const savedBooks = booksFromJSONFeed(data, shelf);
+			setBooks(savedBooks);
+			setLatestBooks(savedBooks);
+		} catch {
+			// Cache files are optional. The normal download reports network errors.
+		}
 	}
 
 	function loadCachedBooks() {
@@ -436,6 +472,7 @@ export function HomeScreen({ navigation }) {
 	function loadBookshelves(navigation) {
 		const request_id = bookshelvesRequestRef.current + 1;
 		bookshelvesRequestRef.current = request_id;
+		setBooksError(false);
 
 		epilogueStorage.get(keys.authToken).then(auth_token => {
 			if (bookshelvesRequestRef.current != request_id || !auth_token) {
@@ -448,7 +485,10 @@ export function HomeScreen({ navigation }) {
 				}
 			};
 
-			return fetch("https://micro.blog/books/bookshelves", options).then(response => response.json()).then(data => {
+			return fetch("https://micro.blog/books/bookshelves", options).then(response => {
+				if (response.ok === false) throw new Error("Could not load bookshelves");
+				return response.json();
+			}).then(data => {
 				if (bookshelvesRequestRef.current != request_id) {
 					return;
 				}
@@ -508,7 +548,9 @@ export function HomeScreen({ navigation }) {
 					});
 				});
 			});		
-		}).catch(() => {});
+		}).catch(() => {
+			if (bookshelvesRequestRef.current == request_id) setBooksError(true);
+		});
 	}
 
 	function selectBookshelf(bookshelf) {
@@ -716,6 +758,7 @@ export function HomeScreen({ navigation }) {
 	}
 
 	function onChangeSearch(text) {		
+		setBooksError(false);
 		if (text.length == 0) {
 			epilogueStorage.remove(keys.currentSearch).then(() => {
 				loadCachedBooks();
@@ -791,6 +834,14 @@ export function HomeScreen({ navigation }) {
 				data = {books}
 				renderItem={renderBookRow}
 				keyExtractor = { item => item.list_id || item.id }
+				ListHeaderComponent={booksError ? (
+					<View style={{ padding: 20, alignItems: "center" }}>
+						<Text style={styles.profilePostText}>Couldn’t refresh books. Please try again.</Text>
+						<Pressable accessibilityRole="button" onPress={() => loadBookshelves(navigation)} style={{ padding: 12 }}>
+							<Text style={styles.navbarSubmit}>Retry</Text>
+						</Pressable>
+					</View>
+				) : null}
 			/>
 			{!sidebarVisible && <BookshelfPopupMenu
 				bookshelves={bookshelves}

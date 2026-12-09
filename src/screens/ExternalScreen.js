@@ -134,7 +134,7 @@ export function ExternalScreen({ navigation }) {
 		full_url = full_url + "client_id=" + encodeURIComponent("https://epilogue.micro.blog/") + "&";
 		full_url = full_url + "redirect_uri=" + encodeURIComponent(redirect_url) + "&";
 		full_url = full_url + "state=" + state + "&";
-		full_url = full_url + "scope=" + "create" + "&";
+		full_url = full_url + "scope=" + encodeURIComponent("read create update delete") + "&";
 		full_url = full_url + "me=" + encodeURIComponent(me_url) + "&";
 		
 		// open in web browser

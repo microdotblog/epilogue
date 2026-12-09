@@ -124,7 +124,7 @@ export function TVEpisodesScreen({ navigation, route }) {
 					)}
 					<View style={{ flex: 1 }}>
 						<Text style={styles.movieTitle} numberOfLines={2}>{item.title}</Text>
-						{item.airDate ? <Text style={{ color: "#5f5f5f", marginTop: 2 }}>{item.airDate}</Text> : null}
+						{item.airDate ? <Text style={[styles.movieSecondary, { marginTop: 2 }]}>{item.airDate}</Text> : null}
 					</View>
 				</View>
 			</MovieRow>
@@ -144,7 +144,7 @@ export function TVEpisodesScreen({ navigation, route }) {
 					renderItem={renderEpisode}
 					ListEmptyComponent={() => (
 						<View style={{ padding: 20 }}>
-							<Text style={{ textAlign: "center", color: "#5f5f5f" }}>No episodes found.</Text>
+							<Text style={[styles.movieSecondary, { textAlign: "center" }]}>No episodes found.</Text>
 						</View>
 					)}
 				/>

@@ -599,3 +599,20 @@ it("opens the Android system menu on hold and shares the post permalink", async 
 	await renderer.act(async () => menu.onPressAction({ nativeEvent: { event: "delete" } }));
 	expect(confirmDelete).toHaveBeenCalledWith(item.url);
 });
+
+it("shows a retry action after a failed movie load and preserves rows on refresh failure", async () => {
+  global.fetch = jest.fn().mockRejectedValueOnce(new Error("offline"));
+  const navigation = { navigate: jest.fn(), setOptions: jest.fn() };
+  await renderer.act(async () => { screen = renderer.create(<MoviesScreen navigation={navigation} />); });
+  const retry = () => screen.root.findAllByProps({ accessibilityRole: "button" }).find(node => node.findAllByType(Text).some(text => text.props.children === "Retry"));
+  expect(retry()).toBeDefined();
+  global.fetch.mockResolvedValue({ ok: true, json: async () => ({ items: [{ id: "m1", title: "A movie" }] }) });
+  await renderer.act(async () => retry().props.onPress());
+  expect(screen.root.findByType(FlatList).props.data[0].title).toBe("A movie");
+  expect(retry()).toBeUndefined();
+  global.fetch.mockResolvedValueOnce({ ok: false, status: 500 });
+  await renderer.act(async () => screen.root.findByType(FlatList).props.onRefresh());
+  expect(screen.root.findByType(FlatList).props.data[0].title).toBe("A movie");
+  expect(screen.root.findByType(FlatList).props.refreshing).toBe(false);
+  expect(retry()).toBeDefined();
+});

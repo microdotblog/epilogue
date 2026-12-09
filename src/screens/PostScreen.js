@@ -195,7 +195,7 @@ export function PostScreen({ route, navigation }) {
 			}
 			else {
 				epilogueStorage.get(keys.micropubURL).then(micropub_url => {
-					let pieces = micropub_url.split("/");
+					let pieces = (micropub_url || "https://micro.blog/micropub").split("/");
 					let hostname = pieces[2];
 					setBlogName(hostname);
 				});				
@@ -258,7 +258,7 @@ export function PostScreen({ route, navigation }) {
 											}
 										};
 
-										if (blog_id.length > 0) {
+										if (blog_id?.length > 0) {
 											fields["mp-destination"] = blog_id;
 										}
 									
@@ -281,7 +281,7 @@ export function PostScreen({ route, navigation }) {
 									
 										form.append("content", fullText);
 									
-										if (blog_id.length > 0) {
+										if (blog_id?.length > 0) {
 											form.append("mp-destination", blog_id);
 										}
 

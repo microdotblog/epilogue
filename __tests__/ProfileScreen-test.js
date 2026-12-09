@@ -78,6 +78,7 @@ it("clears credentials before resetting all section stacks on sign-out", async (
 	await AsyncStorage.clear();
 	await AsyncStorage.setItem(keys.authToken, "test-token");
 	await AsyncStorage.setItem(keys.currentUsername, "test-user");
+	await AsyncStorage.setItem(keys.notesKey, "old-account-notes-key");
 	const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
 	const previousFetch = global.fetch;
 	global.fetch = jest.fn(() => new Promise(() => {}));
@@ -95,6 +96,7 @@ it("clears credentials before resetting all section stacks on sign-out", async (
 		});
 		expect(await AsyncStorage.getItem(keys.authToken)).toBeNull();
 		expect(await AsyncStorage.getItem(keys.currentUsername)).toBeNull();
+	expect(await AsyncStorage.getItem(keys.notesKey)).toBeNull();
 		expect(navigation.reset).toHaveBeenCalledWith({ index: 0, routes: [{ name: "Tabs" }] });
 	} finally {
 		await renderer.act(async () => screen?.unmount());

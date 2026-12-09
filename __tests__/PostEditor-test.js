@@ -158,3 +158,30 @@ it("ignores repeated Post taps while the request is still in flight", async () =
   expect(navigation.goBack).toHaveBeenCalledTimes(1);
   await renderer.act(async () => screen.unmount());
 });
+
+it.each([false, true])("publishes to an external endpoint without a destination (editing: %s)", async editing => {
+  values[keys.currentBlogID] = null;
+  values[keys.micropubURL] = "https://example.com/micropub";
+  values[keys.micropubToken] = "external-token";
+  if (editing) values[keys.currentPostURL] = "https://example.com/post";
+  const { screen, navigation, editor, submit } = await openPost();
+  jest.spyOn(editor().instance, "getText").mockResolvedValue("Post text");
+  await renderer.act(async () => submit().props.onPress());
+  expect(global.fetch).toHaveBeenCalledTimes(1);
+  const [url, options] = global.fetch.mock.lastCall;
+  expect(url).toBe("https://example.com/micropub");
+  expect(options.headers.Authorization).toBe("Bearer external-token");
+  if (editing) expect(JSON.parse(options.body)).not.toHaveProperty("mp-destination");
+  else expect(options.body.get("mp-destination")).toBeNull();
+  expect(navigation.goBack).toHaveBeenCalled();
+  expect(Alert.alert).not.toHaveBeenCalled();
+  await renderer.act(async () => screen.unmount());
+});
+
+it("defaults to Micro.blog when the endpoint and blog name have not been saved yet", async () => {
+  values[keys.currentBlogName] = null;
+  values[keys.micropubURL] = null;
+  const { screen } = await openPost();
+  expect(screen.root.findAllByType(Text).some(item => item.props.children === "micro.blog")).toBe(true);
+  await renderer.act(async () => screen.unmount());
+});

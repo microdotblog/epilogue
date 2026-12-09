@@ -44,7 +44,7 @@ export function AddBookInfoScreen({ route, navigation }) {
 				</Pressable>
 			)
 		});
-	}, [navigation, title, author, isbn, isSaving, styles]);
+	}, [navigation, title, author, isbn, bookshelfID, isSaving, styles]);
 
 	function onAddPressed() {
 		if (isSaving) {

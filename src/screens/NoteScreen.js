@@ -1,61 +1,57 @@
-import React, { useState } from "react";
-import { TextInput, Pressable, Text, View } from "react-native";
+import React, { useRef, useState } from "react";
+import { Alert, TextInput, Pressable, Text, View } from "react-native";
 
 import { useEpilogueStyle } from "../hooks/useEpilogueStyle";
 import epilogueStorage from "../Storage";
 import { keys } from "../Constants";
-import { Note } from "../models/Note";
 import CryptoUtils from '../utils/crypto';
 
 export function NoteScreen({ route, navigation }) {
   const styles = useEpilogueStyle();
   const initialText = route.params.note?.text ?? "";
-  const isEditing = route.params.note != null;
   const isbn = route.params.isbn;
   const [text, setText] = useState(initialText);
+  const [isSaving, setIsSaving] = useState(false);
+  const saving = useRef(false);
 
   React.useEffect(() => {
     navigation.setOptions({
       headerRight: () => (
-        <Pressable onPress={() => { onSubmit(); }}>
-          <Text style={styles.navbarSubmit}>Save</Text>
+        <Pressable onPress={onSubmit} disabled={isSaving}>
+          <Text style={styles.navbarSubmit}>{isSaving ? "Saving…" : "Save"}</Text>
         </Pressable>
       )
     });
-  }, [navigation, isEditing, text]);
+  }, [navigation, text, isSaving, styles]);
 
   async function onSubmit() {
-    const secret_key = await epilogueStorage.get(keys.notesKey);
-    const encrypted_text = await CryptoUtils.encrypt(text, secret_key);
+    if (saving.current) return;
+    saving.current = true;
+    setIsSaving(true);
+    try {
+      const secretKey = await epilogueStorage.get(keys.notesKey);
+      if (!secretKey) throw new Error("Missing Notes key");
+      const encryptedText = await CryptoUtils.encrypt(text, secretKey);
+      const form = new FormData();
+      form.append("text", encryptedText);
+      form.append("is_encrypted", "1");
+      form.append("attached_book_isbn", isbn);
+      if (route.params.note?.id != null) form.append("id", route.params.note.id);
 
-    let form = new FormData();
-    form.append("text", encrypted_text);
-    form.append("is_encrypted", "1");
-    form.append("attached_book_isbn", isbn);
-
-    const note_id = route?.params?.note?.id;
-    if (note_id != null) {
-      form.append("id", note_id);
-    }
-
-    epilogueStorage.get(keys.authToken).then(auth_token => {
-      const options = {
+      const token = await epilogueStorage.get(keys.authToken);
+      const response = await fetch("https://micro.blog/notes", {
         method: "POST",
         body: form,
-        headers: {
-          "Authorization": "Bearer " + auth_token
-        }
-      };
-
-      fetch("https://micro.blog/notes", options)
-        .then(response => response.json())
-        .then(data => {
-          navigation.goBack();
-        })
-        .catch(err => {
-          navigation.goBack();
-        });
-    });
+        headers: { Authorization: "Bearer " + token }
+      });
+      if (!response.ok) throw new Error("Could not save note");
+      navigation.goBack();
+    } catch {
+      Alert.alert("Couldn’t save note", "Your text is still here. Please try again.");
+    } finally {
+      saving.current = false;
+      setIsSaving(false);
+    }
   }
 
   function onChangeText(t) {
@@ -67,6 +63,7 @@ export function NoteScreen({ route, navigation }) {
       <TextInput
         style={[styles.postTextInput, styles.postEditorTextInput]}
         value={text}
+        editable={!isSaving}
         onChangeText={onChangeText}
         placeholder=""
         multiline={true}
