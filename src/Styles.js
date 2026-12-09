@@ -26,7 +26,8 @@ export const light = StyleSheet.create({
 		alignItems: "center",
 		justifyContent: "center"
 	},
-	profileHeaderButtonIOS: {
+	profileHeaderButtonLegacyIOS: {
+		// Pull the avatar left to align it with the content inset on older iOS headers.
 		marginLeft: -8
 	},
 	profileHeaderButtonAndroid: {
@@ -393,20 +394,6 @@ export const light = StyleSheet.create({
 	},
 	signInContent: {
 		padding: 20	
-	},
-	signInHeader: {
-		flexDirection: "row",
-		paddingLeft: 20,
-		paddingRight: 20,
-		paddingTop: 20,
-		paddingBottom: 20,
-		backgroundColor: "#FFF",
-		borderBottomWidth: 0.5,
-		borderBottomColor: "#d6d6d6"
-	},
-	signInTextHeader: {
-		flex: 1,
-		fontSize: 15
 	},
 	signInImage: {
 		width: 50,
@@ -1257,17 +1244,10 @@ export const dark = StyleSheet.create({
 	signIn: {
 		backgroundColor: "#141723"
 	},
-	signInHeader: {
-		backgroundColor: "#000",
-		borderBottomColor: "#444444"
-	},
 	signInText: {
 		color: "#FFFFFF"
 	},
 	signInLink: {
-		color: "#FFFFFF"
-	},
-	signInTextHeader: {
 		color: "#FFFFFF"
 	},
 	signInInput: {

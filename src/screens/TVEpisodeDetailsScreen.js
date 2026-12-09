@@ -5,6 +5,7 @@ import FastImage from "react-native-fast-image";
 import { useEpilogueStyle } from "../hooks/useEpilogueStyle";
 import { Icon } from "../Icon";
 import { startMoviePost } from "../MoviePost";
+import { WatchlistButton } from "../WatchlistButton";
 
 export function TVEpisodeDetailsScreen({ navigation, route }) {
 	const styles = useEpilogueStyle();
@@ -34,6 +35,7 @@ export function TVEpisodeDetailsScreen({ navigation, route }) {
 				{showTitle ? <Text style={styles.bookDetailsAuthor}>{showTitle}</Text> : null}
 				{episode?.airDate ? <Text style={styles.bookDetailsAuthor}>{episode.airDate}</Text> : null}
 			</View>
+			<WatchlistButton key={episode?.tmdbURL || episode?.letterboxdURL} movie={episode} styles={styles} />
 			{episode?.overview ? (
 				<View style={styles.movieDescription}>
 					<Text style={styles.bookDetailsDescription}>{episode.overview}</Text>

@@ -1,5 +1,6 @@
 export const keys = {
 	authToken: "auth_token",
+	pendingMicroBlogSignIn: "pending_microblog_sign_in",
 	notesKey: "notes_key",
 	currentUsername: "current_username",
 	currentBlogID: "current_blog_id",

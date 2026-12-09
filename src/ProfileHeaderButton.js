@@ -48,10 +48,14 @@ export function profileHeaderOptions(avatarURL, onPress, styles) {
 	);
 
 	if (Platform.OS === "ios") {
+		const [major, minor = 0] = String(Platform.Version).split(".").map(Number);
+		// UIKit defaults UIView layout margins to zero starting with iOS 27.1.
+		const usesZeroDefaultMargins = major > 27 || (major === 27 && minor >= 1);
+		const buttonStyle = usesZeroDefaultMargins ? undefined : styles.profileHeaderButtonLegacyIOS;
 		return {
 			unstable_headerLeftItems: () => [{
 				type: "custom",
-				element: renderButton(styles.profileHeaderButtonIOS),
+				element: renderButton(buttonStyle),
 				hidesSharedBackground: true
 			}]
 		};

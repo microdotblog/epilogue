@@ -1,13 +1,16 @@
 import React from "react";
-import { ActivityIndicator, Linking, Platform, StyleSheet, Text } from "react-native";
+import { ActivityIndicator, Alert, Linking, Platform, StyleSheet, Text } from "react-native";
 import renderer from "react-test-renderer";
 import { WebView } from "react-native-webview";
 import { BookDetailsScreen } from "../src/screens/BookDetailsScreen";
 import { PostDetailsScreen } from "../src/screens/PostDetailsScreen";
+import { TVEpisodeDetailsScreen } from "../src/screens/TVEpisodeDetailsScreen";
 import { extractPostContent } from "../src/utils/postPreviewHTML";
 import { booksFromJSONFeed } from "../src/BookshelfCache";
 import epilogueStorage from "../src/Storage";
 import { keys } from "../src/Constants";
+import { Icon } from "../src/Icon";
+import { WatchlistButton } from "../src/WatchlistButton";
 
 const originalFetch = global.fetch;
 const post = { url: "https://example.com/post", author: "Blogger" };
@@ -66,6 +69,71 @@ it("saves the movie draft before opening the editor", async () => {
 	expect(composerNavigation.navigate).not.toHaveBeenCalled();
 	await renderer.act(async () => { await finishSaving(); await opening; });
 	expect(composerNavigation.navigate).toHaveBeenCalledWith("Post", { books: [] });
+});
+
+it.each([
+	[PostDetailsScreen, { post, movie: { ...movie, tmdbURL: "https://www.themoviedb.org/movie/42" } }, "movie/42"],
+	[TVEpisodeDetailsScreen, { episode: { ...movie, tmdbURL: "https://www.themoviedb.org/tv/42/season/1/episode/2" } }, "tv/42/season/1/episode/2"]
+])("adds and removes a title from Watchlist in %p", async (Screen, params, tmdbPath) => {
+	const endpoint = "https://micro.blog/movies/watchlist";
+	const savedID = "9007199254740993";
+	const get = epilogueStorage.get.bind(epilogueStorage);
+	jest.spyOn(epilogueStorage, "get").mockImplementation(key => key === keys.authToken ? Promise.resolve("token") : get(key));
+	global.fetch = jest.fn(async (url, options) => {
+		if (url === post.url) return { ok: true, text: async () => "<p>A review.</p>" };
+		if (options.method === "POST") return { ok: true, status: 201, json: async () => ({ id: savedID }) };
+		if (options.method === "DELETE") return { ok: true, status: 204 };
+		return { ok: true, json: async () => ({ items: [] }) };
+	});
+
+	await renderer.act(async () => {
+		screen = renderer.create(<Screen navigation={navigation} route={{ params }} />);
+	});
+	const button = () => screen.root.findByType(WatchlistButton).find(node =>
+		node.props.accessibilityRole === "button" && typeof node.props.style === "function"
+	);
+	expect(button().findByType(Text).props.children).toBe("Add to Watchlist");
+	expect(StyleSheet.flatten(button().props.style({ pressed: false }))).toMatchObject({
+		paddingVertical: 14, paddingHorizontal: 14, borderRadius: 8
+	});
+	await renderer.act(async () => button().props.onPress());
+	expect(global.fetch).toHaveBeenLastCalledWith(endpoint, expect.objectContaining({
+		method: "POST",
+		body: JSON.stringify({ url: "https://www.themoviedb.org/" + tmdbPath, title: movie.title })
+	}));
+	expect(button().findByType(Text).props.children).toBe("Remove from Watchlist");
+	expect(button().findByType(Icon).props.name).toBe("star");
+	expect(button().props.accessibilityState).toMatchObject({ disabled: false, selected: true });
+	await renderer.act(async () => button().props.onPress());
+	expect(global.fetch).toHaveBeenLastCalledWith(endpoint + "/" + savedID, expect.objectContaining({ method: "DELETE" }));
+	expect(button().findByType(Text).props.children).toBe("Add to Watchlist");
+});
+
+it("uses the matching Watchlist ID to remove a movie from its Letterboxd review", async () => {
+	const get = epilogueStorage.get.bind(epilogueStorage);
+	jest.spyOn(epilogueStorage, "get").mockImplementation(key => key === keys.authToken ? Promise.resolve("token") : get(key));
+	global.fetch = jest.fn(async url => url === post.url
+		? { ok: true, text: async () => "<p>A review.</p>" }
+		: { ok: true, json: async () => ({ items: [
+			{ id: "1", title: "A Movie", _microblog: { letterboxd_url: "https://letterboxd.com/film/a-movie/" } }
+		] }) });
+	await renderer.act(async () => {
+		screen = renderer.create(<PostDetailsScreen navigation={navigation} route={{ params: {
+			post, movie: { ...movie, id: "42", letterboxdURL: "https://letterboxd.com/reviewer/film/a-movie/2/?from=feed" }
+		} }} />);
+	});
+	const button = () => screen.root.findByType(WatchlistButton).find(node =>
+		node.props.accessibilityRole === "button" && typeof node.props.style === "function"
+	);
+	expect(button().findByType(Text).props.children).toBe("Remove from Watchlist");
+
+	const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+	global.fetch.mockResolvedValueOnce({ ok: false, json: async () => ({ error: "Try again later" }) });
+	await renderer.act(async () => button().props.onPress());
+	expect(global.fetch).toHaveBeenLastCalledWith("https://micro.blog/movies/watchlist/1", expect.objectContaining({ method: "DELETE" }));
+	expect(alert).toHaveBeenCalledWith("Couldn’t remove from Watchlist", "Try again later");
+	expect(button().findByType(Text).props.children).toBe("Remove from Watchlist");
+	expect(button().props.disabled).toBe(false);
 });
 
 it.each([

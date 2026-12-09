@@ -6,14 +6,14 @@ import { keys } from "../Constants";
 import epilogueStorage from "../Storage";
 import { useEpilogueStyle } from "../hooks/useEpilogueStyle";
 import { Icon } from "../Icon";
-import { MovieRow, useAddToWatchlist } from "../MovieRow";
+import { MovieRow, useAddToWatchlist, WatchlistToast } from "../MovieRow";
 
 export function TVEpisodesScreen({ navigation, route }) {
 	const styles = useEpilogueStyle();
 	const is_dark = (useColorScheme() == "dark");
 	const [ episodes, setEpisodes ] = useState([]);
 	const [ loading, setLoading ] = useState(true);
-	const saveToWatchlist = useAddToWatchlist();
+	const { saveToWatchlist, toast } = useAddToWatchlist();
 
 	const tmdbId = route.params?.tmdbId;
 	const seasonNumber = route.params?.seasonNumber;
@@ -149,6 +149,7 @@ export function TVEpisodesScreen({ navigation, route }) {
 					)}
 				/>
 			)}
+			<WatchlistToast toast={toast} />
 		</View>
 	)
 }

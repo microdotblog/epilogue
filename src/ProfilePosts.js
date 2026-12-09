@@ -13,6 +13,12 @@ export const moviePostSources = [
 	{ filter: "letterboxd.com", media_type: "letterboxd" }
 ];
 
+export const watchedPostSources = [
+	...moviePostSources,
+	{ filter: "boxd.it", media_type: "letterboxd" },
+	{ filter: "callsheetapp.com", media_type: "movie" }
+];
+
 export async function loadProfilePostsContext() {
 	const [username, storedEndpoint, blogID, authToken, micropubToken] = await Promise.all([
 		keys.currentUsername, keys.micropubURL, keys.currentBlogID, keys.authToken, keys.micropubToken
@@ -110,7 +116,7 @@ export function parseProfilePosts(items, source) {
 }
 
 export async function fetchWatchedPosts(context, signal) {
-	const sourcePosts = await Promise.all(moviePostSources.map(async source => {
+	const sourcePosts = await Promise.all(watchedPostSources.map(async source => {
 		const posts = [];
 		const pageStarts = new Set();
 		let offset = 0;

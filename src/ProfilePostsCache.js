@@ -4,6 +4,9 @@ const cacheDirectory = RNFS.CachesDirectoryPath + "/ProfilePosts";
 export const WATCHED_POSTS_CACHE = "WatchedPosts";
 let pendingWrite = Promise.resolve();
 
+// Rebuild Watched caches to include Letterboxd short links and Callsheet.
+const cacheVersion = kind => kind === WATCHED_POSTS_CACHE ? 2 : 1;
+
 function cachePath(identity, kind) {
 	const [, endpoint, blogID] = identity;
 	const hostname = (blogID || endpoint).replace(/^https?:\/\//i, "").split(/[/:?#]/)[0].toLowerCase();
@@ -18,7 +21,7 @@ export async function readProfilePostsCache(identity, kind = "Posts") {
 		if (cache.identity && JSON.stringify(cache.identity) !== JSON.stringify(identity)) {
 			return null;
 		}
-		if (cache.version !== 1 || !Array.isArray(cache.posts) || !cache.posts.every(post =>
+		if (cache.version !== cacheVersion(kind) || !Array.isArray(cache.posts) || !cache.posts.every(post =>
 			post && (typeof post.id === "string" || Number.isFinite(post.id)) &&
 			["url", "text", "display_text", "posted_at", "published_at", "cover_url"]
 				.every(key => typeof post[key] === "string")
@@ -34,7 +37,7 @@ export async function readProfilePostsCache(identity, kind = "Posts") {
 
 export function writeProfilePostsCache(identity, posts, kind = "Posts") {
 	const path = cachePath(identity, kind);
-	const contents = JSON.stringify({ version: 1, identity, posts });
+	const contents = JSON.stringify({ version: cacheVersion(kind), identity, posts });
 	// Only completed downloads are saved. Serialize writes with sign-out cleanup.
 	pendingWrite = pendingWrite.then(async () => {
 		await RNFS.mkdir(cacheDirectory);

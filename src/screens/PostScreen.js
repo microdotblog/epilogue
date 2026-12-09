@@ -8,7 +8,7 @@ import { BOOK_COVER_HEIGHT, BOOK_COVER_WIDTH } from "../Styles";
 import { useEpilogueStyle } from '../hooks/useEpilogueStyle';
 import epilogueStorage from "../Storage";
 import { Icon } from "../Icon";
-import { moviePostSources, profilePostSavedEvent } from "../ProfilePosts";
+import { profilePostSavedEvent, watchedPostSources } from "../ProfilePosts";
 import { deleteProfilePostsCache, WATCHED_POSTS_CACHE } from "../ProfilePostsCache";
 import HighlightingText from "../components/text/highlighting_text";
 
@@ -310,7 +310,7 @@ export function PostScreen({ route, navigation }) {
 										else {
 											return fetch(use_url, options).then(async response => {
 												if (!response.ok) throw new Error("Could not send post");
-												if (isEditing || moviePostSources.some(source => fullText.includes(source.filter))) {
+												if (isEditing || watchedPostSources.some(source => fullText.includes(source.filter))) {
 													const username = await epilogueStorage.get(keys.currentUsername);
 													const cacheIdentity = [username || "", use_url, blog_id || ""];
 													await deleteProfilePostsCache(cacheIdentity, WATCHED_POSTS_CACHE);

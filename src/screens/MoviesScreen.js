@@ -12,8 +12,8 @@ import epilogueStorage from "../Storage";
 import { useProfileHeader } from "../ProfileHeaderButton";
 import { BookshelfPopupMenu, BookshelfPopupMenuTrigger } from "../BookshelfPopupMenu";
 import { Icon } from "../Icon";
-import { MovieRow, useAddToWatchlist } from "../MovieRow";
-import { fetchMovieWatchlist, removeMovieFromWatchlist } from "../MovieWatchlist";
+import { MovieRow, useAddToWatchlist, WatchlistToast } from "../MovieRow";
+import { fetchMovieWatchlist, movieWatchlistChangedEvent, removeMovieFromWatchlist } from "../MovieWatchlist";
 import { fetchWatchedPosts, loadProfilePostsContext, profilePostDeletedEvent, profilePostSavedEvent } from "../ProfilePosts";
 import { ProfilePostRow } from "../ProfilePostRow";
 import { deleteProfilePostsCache, readProfilePostsCache, WATCHED_POSTS_CACHE, writeProfilePostsCache } from "../ProfilePostsCache";
@@ -55,11 +55,7 @@ export function MoviesScreen({ navigation }) {
 	const watchlistFocused = useRef(false);
 	const skipWatchlistLoadOnReturn = useRef(false);
 	const pendingRemovals = useRef(new Set());
-	const saveToWatchlist = useAddToWatchlist(() => {
-		skipWatchlistLoadOnReturn.current = false;
-		// If the user switched to Watchlist during the save, refresh its visible results.
-		if (watchlistFocused.current) loadWatchlist(true);
-	});
+	const { saveToWatchlist, toast } = useAddToWatchlist();
 
 	const [ hideCredits, setHideCredits ] = useState(false);
 	const hideCreditsTimeout = useRef(null);
@@ -107,10 +103,23 @@ export function MoviesScreen({ navigation }) {
 	}, [isMovies, isWatched, isWatchlist]));
 
 	React.useEffect(() => {
-		const subscription = DeviceEventEmitter.addListener(profilePostSavedEvent, () => {
+		const postSaved = DeviceEventEmitter.addListener(profilePostSavedEvent, () => {
 			skipWatchlistLoadOnReturn.current = false;
 		});
-		return () => subscription.remove();
+		const watchlistChanged = DeviceEventEmitter.addListener(movieWatchlistChangedEvent, ({ removedID } = {}) => {
+			if (removedID != null) {
+				setWatchlist(current => ({ ...current, items: current.items?.filter(item => item.id !== removedID) ?? null }));
+				// Restart any read that could still contain the removed item.
+				if (watchlistFocused.current && watchlistRequestRef.current) loadWatchlist(true);
+				return;
+			}
+			skipWatchlistLoadOnReturn.current = false;
+			if (watchlistFocused.current) loadWatchlist(true);
+		});
+		return () => {
+			postSaved.remove();
+			watchlistChanged.remove();
+		};
 	}, []);
 
 	React.useEffect(() => {
@@ -292,11 +301,6 @@ export function MoviesScreen({ navigation }) {
 		pending.add(id);
 		try {
 			await removeMovieFromWatchlist(id);
-			if (watchlistFocused.current || skipWatchlistLoadOnReturn.current) {
-				setWatchlist(current => ({ ...current, items: current.items?.filter(item => item.id !== id) ?? null }));
-				// Restart any read that could still contain the removed item.
-				if (watchlistFocused.current && watchlistRequestRef.current) loadWatchlist(true);
-			}
 		}
 		catch (error) {
 			if (watchlistFocused.current) Alert.alert("Couldn’t remove from Watchlist", error.message);
@@ -507,6 +511,7 @@ export function MoviesScreen({ navigation }) {
 				onSelect={onSelectView}
 				dismissLabel="Close Movies menu"
 			/>
+			<WatchlistToast toast={toast} />
 		</View>
 	);
 }

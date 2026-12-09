@@ -30,6 +30,7 @@ const IconNames = {
   "help": { ios: "questionmark.circle", android: "help-circle-outline" },
   "movies": { ios: "movieclapper", android: "movie-open-outline" },
   "check-circle": { ios: "checkmark.circle.fill", android: "check-circle" },
+  "star": { ios: "star", android: "star-outline" },
 }
 
 export const Icon = (props) => {

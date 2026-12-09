@@ -118,14 +118,12 @@ const App: () => Node = () => {
             })} />
           </Stack.Group>
           <Stack.Group>
-            <Stack.Screen name="SignIn" component={SignInScreen} options={({ navigation, route }) => ({
-              title: "Epilogue",
+            <Stack.Screen name="SignIn" component={SignInScreen} options={{
+              title: "Sign In",
+              headerShown: false,
               headerBackVisible: false,
-              headerBackTitle: "",
-              headerBackTitleVisible: false,
-              headerLeft: () => null,
-              headerTintColor: is_dark ? "#FFFFFF" : "#000000"
-            })} />
+              gestureEnabled: false
+            }} />
           </Stack.Group>
           <Stack.Group>
             <Stack.Screen name="Username" component={CreateAccountScreen} options={({navigation, route}) => ({

@@ -96,9 +96,22 @@ jest.mock("react-native-fast-image", () => {
 jest.mock("react-native-inappbrowser-reborn", () => ({
   InAppBrowser: {
     isAvailable: jest.fn(() => Promise.resolve(false)),
-    open: jest.fn(() => Promise.resolve())
+    open: jest.fn(() => Promise.resolve()),
+    openAuth: jest.fn(),
+    closeAuth: jest.fn()
   }
 }));
+
+jest.mock("expo-crypto", () => {
+  const { createHash, randomBytes } = require("node:crypto");
+  return {
+    CryptoDigestAlgorithm: { SHA256: "sha256" },
+    CryptoEncoding: { BASE64: "base64" },
+    getRandomBytesAsync: async count => randomBytes(count),
+    digestStringAsync: async (algorithm, value, options) =>
+      createHash(algorithm).update(value).digest(options.encoding)
+  };
+});
 
 jest.mock("react-native-navigation-bar-color", () => jest.fn(() => Promise.resolve()));
 

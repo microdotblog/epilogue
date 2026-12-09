@@ -95,6 +95,25 @@ beforeEach(async () => {
 	await AsyncStorage.clear();
 });
 
+it("loads blogs and bookshelves after browser sign-in has already verified the account", async () => {
+	await AsyncStorage.multiSet([[keys.authToken, "verified-token"], [keys.currentUsername, "reader"]]);
+	const previousFetch = global.fetch;
+	global.fetch = jest.fn(async () => ({ ok: true, json: async () => ({ destination: [], items: [] }) }));
+	const { navigation, focus } = navigationHarness();
+	let screen;
+	try {
+		await renderer.act(async () => { screen = createHomeScreen(navigation); });
+		await renderer.act(async () => { focus(); await flushAsyncWork(); });
+		const urls = global.fetch.mock.calls.map(([url]) => url);
+		expect(urls).toContain("https://micro.blog/micropub?q=config");
+		expect(urls).toContain("https://micro.blog/books/bookshelves");
+		expect(urls).not.toContain("https://micro.blog/account/verify");
+	} finally {
+		await renderer.act(async () => screen?.unmount());
+		global.fetch = previousFetch;
+	}
+});
+
 it("updates the bookshelf menu and refreshes the new Libby shelves after setup", async () => {
 	const reading = { id: "1", title: "Currently reading", type: "reading", books_count: "1 book" };
 	const loans = { id: "2", title: "Library loans", type: "loans", books_count: "1 book" };

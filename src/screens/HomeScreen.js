@@ -171,7 +171,7 @@ export function HomeScreen({ navigation }) {
 			});
 		}
 		
-		epilogueStorage.get(keys.authToken).then(auth_token => {
+		epilogueStorage.get(keys.authToken).then(async auth_token => {
 			if ((auth_token == null) || (auth_token.length == 0)) {
 				currentBookshelfRef.current = null;
 				refreshLibbyShelvesRef.current = false;
@@ -182,28 +182,24 @@ export function HomeScreen({ navigation }) {
 				navigation.navigate("SignIn");
 			}
 			else {
-				// if nothing set yet, verify token and load books
-				epilogueStorage.get(keys.currentBlogID).then(blog_id => {
-					epilogueStorage.get(keys.blogCount).then(blog_count => {
-						if ((blog_id == null) || (blog_id.length == 0)) {
-							verifyToken(auth_token);
-						}
-						else {
-							reportActivity(auth_token);
-							if ((blog_count == null) || (blog_count == 0)) {
-								loadBlogs();
-							}
+				const [blogID, blogCount] = await Promise.all([
+					epilogueStorage.get(keys.currentBlogID),
+					epilogueStorage.get(keys.blogCount)
+				]);
+				// Browser sign-in verifies the token and saves the username before returning here.
+				if (!blogID && !await epilogueStorage.get(keys.currentUsername)) {
+					verifyToken(auth_token);
+					return;
+				}
 
-							// no search yet, load bookshelves
-							epilogueStorage.get(keys.currentSearch).then(current_search => {
-								if ((current_search == null) || (current_search.length == 0)) {
-									searchFieldRef.current.clear();
-									loadBookshelves(navigation);
-								}
-							});
-						}
-					});
-				});
+				reportActivity(auth_token);
+				if (!blogID || !blogCount) loadBlogs();
+
+				const currentSearch = await epilogueStorage.get(keys.currentSearch);
+				if (!currentSearch) {
+					searchFieldRef.current?.clear();
+					loadBookshelves(navigation);
+				}
 			}
 		});
 	}

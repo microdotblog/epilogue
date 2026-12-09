@@ -10,6 +10,8 @@ import { BookshelfPopupMenu } from "../src/BookshelfPopupMenu";
 import HighlightingText from "../src/components/text/highlighting_text";
 import { keys } from "../src/Constants";
 import { ContextMenu } from "../src/ContextMenu";
+import { WatchlistToast } from "../src/MovieRow";
+import { removeMovieFromWatchlist } from "../src/MovieWatchlist";
 import { profilePostSavedEvent } from "../src/ProfilePosts";
 import { ProfilePostRow } from "../src/ProfilePostRow";
 import { MoviesScreen } from "../src/screens/MoviesScreen";
@@ -70,6 +72,7 @@ beforeEach(() => {
 
 afterEach(async () => {
 	await renderer.act(async () => screen?.unmount());
+	jest.useRealTimers();
 	global.fetch = originalFetch;
 	Platform.OS = originalOS;
 	jest.restoreAllMocks();
@@ -77,6 +80,7 @@ afterEach(async () => {
 });
 
 it("opens blogged movies and saves TMDB and Letterboxd Discovery rows to Watchlist", async () => {
+	jest.useFakeTimers({ doNotFake: ["setImmediate"] });
 	const postURL = "https://example.com/review";
 	const externalURL = "https://letterboxd.com/film/a-film/";
 	const tmdbURL = "https://www.themoviedb.org/movie/42";
@@ -112,18 +116,30 @@ it("opens blogged movies and saves TMDB and Letterboxd Discovery rows to Watchli
 	expect(await epilogueStorage.get(keys.currentText)).toContain(`[A film](${externalURL})`);
 
 	const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
-	global.fetch.mockResolvedValueOnce({ ok: true, status: 201 });
+	global.fetch.mockResolvedValueOnce({ ok: true, status: 201, json: async () => ({ id: "1" }) });
 	await renderer.act(async () => bloggedMenu.onPress({ nativeEvent: { index: 1 } }));
 	const [url, options] = global.fetch.mock.lastCall;
 	expect(url).toBe("https://micro.blog/movies/watchlist");
 	expect(JSON.parse(options.body)).toEqual({ title: "A blogged movie", url: tmdbURL, poster_url: poster });
 
-	global.fetch.mockResolvedValueOnce({ ok: true, status: 201 });
+	global.fetch.mockResolvedValueOnce({ ok: true, status: 201, json: async () => ({ id: "2" }) });
 	await renderer.act(async () => letterboxdMenu.onPress({ nativeEvent: { index: 1 } }));
 	const [letterboxdEndpoint, letterboxdOptions] = global.fetch.mock.lastCall;
 	expect(letterboxdEndpoint).toBe("https://micro.blog/movies/watchlist");
 	expect(JSON.parse(letterboxdOptions.body)).toEqual({ title: "A film", url: externalURL });
-	expect(alert).toHaveBeenLastCalledWith("Added to Watchlist", "A film");
+	const toast = () => screen.root.findByType(WatchlistToast);
+	expect(toast().props.toast).toEqual({ title: "Added to Watchlist", movieTitle: "A film" });
+	expect(toast().findAllByProps({ pointerEvents: "none" }).length).toBeGreaterThan(0);
+	expect(alert).not.toHaveBeenCalled();
+
+	await renderer.act(async () => { jest.advanceTimersByTime(2000); });
+	global.fetch.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ id: "2" }) });
+	await renderer.act(async () => letterboxdMenu.onPress({ nativeEvent: { index: 1 } }));
+	expect(toast().props.toast).toEqual({ title: "Already on Watchlist", movieTitle: "A film" });
+	await renderer.act(async () => { jest.advanceTimersByTime(1000); });
+	expect(toast().props.toast).not.toBeNull();
+	await renderer.act(async () => { jest.advanceTimersByTime(2000); });
+	expect(toast().props.toast).toBeNull();
 
 	global.fetch.mockResolvedValue({ json: async () => ({ items: [
 		{ id: "movie-1", title: "A movie", _microblog: { tmdb_url: tmdbURL, post_text: postText } },
@@ -164,7 +180,7 @@ it("starts a new post from search and adds movies and TV shows to the Watchlist 
 				id: String(saved.length + 1), title: movie.title, image: movie.poster_url, url: movie.url,
 				_microblog: { tmdb_id: "42", tmdb_url: movie.url }
 			});
-			return { ok: true, status: 201 };
+			return { ok: true, status: 201, json: async () => saved[0] };
 		}
 		return { ok: true, json: async () => ({ items: saved }) };
 	});
@@ -197,8 +213,9 @@ it("starts a new post from search and adds movies and TV shows to the Watchlist 
 
 	for (const index of [0, 1]) {
 		await renderer.act(async () => resultMenu(index).onPress({ nativeEvent: { index: 1 } }));
-		expect(alert).toHaveBeenLastCalledWith("Added to Watchlist", results[index].title);
+		expect(screen.root.findByType(WatchlistToast).props.toast).toEqual({ title: "Added to Watchlist", movieTitle: results[index].title });
 	}
+	expect(alert).not.toHaveBeenCalled();
 	const posts = global.fetch.mock.calls.filter(([url, options]) => url === endpoint && options.method === "POST");
 	expect(posts).toHaveLength(2);
 	expect(posts[0][1].headers).toMatchObject({ Authorization: "Bearer test-token", "Content-Type": "application/json" });
@@ -242,6 +259,15 @@ it("starts a new post from search and adds movies and TV shows to the Watchlist 
 	DeviceEventEmitter.emit(profilePostSavedEvent);
 	await renderer.act(async () => mockFocus());
 	expect(global.fetch).toHaveBeenCalledTimes(fetchCount + 2);
+
+	const film = list().data[1];
+	list().renderItem({ item: film }).props.onPress();
+	mockBlur();
+	global.fetch.mockResolvedValueOnce({ ok: true, status: 204 });
+	await renderer.act(async () => removeMovieFromWatchlist(film.id));
+	await renderer.act(async () => mockFocus());
+	expect(global.fetch).toHaveBeenCalledTimes(fetchCount + 3);
+	expect(list().data.map(item => item.title)).toEqual(["A series"]);
 });
 
 it.each(["ios", "android"])("posts and removes saved Watchlist movies from the row menu and swipe action on %s", async platform => {
@@ -313,8 +339,8 @@ it("prefills posts for seasons and episodes and saves individual episodes to Wat
 	const saved = [];
 	global.fetch = jest.fn(async (url, options) => {
 		if (options.method === "POST") {
-			saved.push({ id: "episode", title: episodeTitle, image: poster, _microblog: { tmdb_url: episodeURL } });
-			return { ok: true, status: 201 };
+			saved.push({ id: "1", title: episodeTitle, image: poster, _microblog: { tmdb_url: episodeURL } });
+			return { ok: true, status: 201, json: async () => saved[0] };
 		}
 		const feeds = {
 			"https://micro.blog/movies/discover/42": {
@@ -353,7 +379,8 @@ it("prefills posts for seasons and episodes and saves individual episodes to Wat
 	await renderer.act(async () => episodeMenu.onPress({ nativeEvent: { index: 0 } }));
 	expect(await epilogueStorage.get(keys.currentText)).toBe(episodePost);
 	await renderer.act(async () => episodeMenu.onPress({ nativeEvent: { index: 1 } }));
-	expect(alert).toHaveBeenCalledWith("Added to Watchlist", episodeTitle);
+	expect(screen.root.findByType(WatchlistToast).props.toast).toEqual({ title: "Added to Watchlist", movieTitle: episodeTitle });
+	expect(alert).not.toHaveBeenCalled();
 	expect(global.fetch).toHaveBeenLastCalledWith(endpoint, expect.objectContaining({
 		method: "POST",
 		body: JSON.stringify({ url: episodeURL, title: episodeTitle, poster_url: poster })
@@ -395,6 +422,28 @@ it.each(["watched", "watchlist"])("runs a Movies search from %s", async view => 
 
 	await renderer.act(async () => finishDiscovery({ json: async () => ({ items: [{ id: "discover", title: "A discovered movie" }] }) }));
 	expect(screen.root.findByType(FlatList).props.data.map(item => item.title)).toEqual(["Arrival"]);
+});
+
+it("rebuilds older Watched caches to include Letterboxd short links and Callsheet", async () => {
+	RNFS.readFile.mockResolvedValueOnce(JSON.stringify({ version: 1, identity, posts: [] }));
+	global.fetch = jest.fn(async url => {
+		const filter = new URL(url).searchParams.get("filter");
+		const offset = new URL(url).searchParams.get("offset");
+		const links = { "boxd.it": "https://boxd.it/Film", "callsheetapp.com": "https://callsheetapp.com/movie/42" };
+		const items = links[filter] && offset === "0" ? [{ properties: {
+			uid: [filter],
+			url: ["https://example.com/" + filter],
+			content: [`Watched: [A movie](${links[filter]})`],
+			published: [filter === "boxd.it" ? "2026-12-01T12:00:00Z" : "2026-12-02T12:00:00Z"]
+		} }] : [];
+		return { ok: true, json: async () => ({ items }) };
+	});
+
+	const navigation = { navigate: jest.fn(), setOptions: jest.fn() };
+	await renderer.act(async () => { screen = renderer.create(<MoviesScreen navigation={navigation} />); });
+	const menu = screen.root.findByType(BookshelfPopupMenu).props;
+	await renderer.act(async () => menu.onSelect(menu.bookshelves.find(view => view.id === "watched")));
+	expect(screen.root.findByType(FlatList).props.data.map(item => item.id)).toEqual(["callsheetapp.com", "boxd.it"]);
 });
 
 it("switches between discovery and watched posts and refetches watched posts after invalidation", async () => {

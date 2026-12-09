@@ -1,5 +1,5 @@
-import React, { useRef } from "react";
-import { Alert, Pressable } from "react-native";
+import React, { useEffect, useRef, useState } from "react";
+import { AccessibilityInfo, Alert, Platform, Pressable, StyleSheet, Text, View, useColorScheme } from "react-native";
 import { ContextMenu } from "./ContextMenu";
 import { startMoviePost } from "./MoviePost";
 import { addMovieToWatchlist, movieWatchlistURL } from "./MovieWatchlist";
@@ -50,18 +50,27 @@ export function MovieRow({ movie, navigation, onPress, onAddToWatchlist, onRemov
 	);
 }
 
-export function useAddToWatchlist(onSaved) {
+export function useAddToWatchlist() {
 	const pendingAdds = useRef(new Set());
+	const [ toast, setToast ] = useState(null);
 
-	return async (movie, url) => {
+	useEffect(() => {
+		if (!toast) return;
+		if (Platform.OS === "ios") {
+			AccessibilityInfo.announceForAccessibility(toast.title + ". " + toast.movieTitle);
+		}
+		const timeout = setTimeout(() => setToast(null), 3000);
+		return () => clearTimeout(timeout);
+	}, [toast]);
+
+	async function saveToWatchlist(movie, url) {
 		const pending = pendingAdds.current;
 		if (pending.has(url)) return;
 
 		pending.add(url);
 		try {
-			const added = await addMovieToWatchlist(movie, url);
-			onSaved?.();
-			Alert.alert(added ? "Added to Watchlist" : "Already on Watchlist", movie.title);
+			const { added } = await addMovieToWatchlist(movie, url);
+			setToast({ title: added ? "Added to Watchlist" : "Already on Watchlist", movieTitle: movie.title });
 		}
 		catch (error) {
 			Alert.alert("Couldn’t add to Watchlist", error.message);
@@ -69,5 +78,56 @@ export function useAddToWatchlist(onSaved) {
 		finally {
 			pending.delete(url);
 		}
-	};
+	}
+
+	return { saveToWatchlist, toast };
 }
+
+export function WatchlistToast({ toast }) {
+	const dark = useColorScheme() === "dark";
+	if (!toast) return null;
+
+	return (
+		<View pointerEvents="none" style={toastStyles.overlay}>
+			<View style={[toastStyles.bubble, dark && toastStyles.darkBubble]}>
+				<Text accessibilityLiveRegion="polite" style={[toastStyles.message, dark && toastStyles.darkMessage]}>
+					<Text style={toastStyles.title}>{toast.title}</Text>
+					{"\n"}
+					{toast.movieTitle}
+				</Text>
+			</View>
+		</View>
+	);
+}
+
+const toastStyles = StyleSheet.create({
+	overlay: {
+		position: "absolute",
+		top: 12,
+		left: 16,
+		right: 16,
+		alignItems: "center",
+		zIndex: 2
+	},
+	bubble: {
+		maxWidth: 360,
+		backgroundColor: "#303030",
+		borderRadius: 12,
+		paddingHorizontal: 18,
+		paddingVertical: 10
+	},
+	darkBubble: {
+		backgroundColor: "#E5E7EB"
+	},
+	message: {
+		color: "#FFFFFF",
+		fontSize: 14,
+		textAlign: "center"
+	},
+	darkMessage: {
+		color: "#141723"
+	},
+	title: {
+		fontWeight: "600"
+	}
+});

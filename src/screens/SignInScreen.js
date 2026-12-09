@@ -1,38 +1,147 @@
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { Alert, Linking } from "react-native";
+import { InAppBrowser } from "react-native-inappbrowser-reborn";
+import { keys } from "../Constants";
+import { exchangeMicroBlogSignInCode, microBlogSignInCallback, microBlogSignInRedirect, prepareMicroBlogSignIn, verifyMicroBlogToken } from "../MicroBlogSignIn";
+import { refreshProfileAvatar } from "../ProfileHeaderButton";
+import epilogueStorage from "../Storage";
+import { WelcomeScreen } from "./WelcomeScreen";
+
+export function SignInScreen({ navigation }) {
+	const [openingBrowser, setOpeningBrowser] = useState(false);
+	const [finishingSignIn, setFinishingSignIn] = useState(false);
+	const browserOpen = useRef(false);
+	const handledState = useRef(null);
+
+	const finishSignIn = useCallback(async url => {
+		const callback = microBlogSignInCallback(url);
+		if (!callback?.state) return false;
+
+		const attempt = await epilogueStorage.get(keys.pendingMicroBlogSignIn);
+		// Android can deliver the same callback through Linking and the browser.
+		if (handledState.current === callback.state) return true;
+		if (attempt?.state !== callback.state || attempt.expiresAt <= Date.now()) return false;
+		handledState.current = callback.state;
+		setFinishingSignIn(true);
+
+		try {
+			await epilogueStorage.remove(keys.pendingMicroBlogSignIn);
+			if (browserOpen.current) InAppBrowser.closeAuth();
+			if (callback.error === "access_denied") return true;
+			if (!callback.code || callback.error) throw new Error("Micro.blog did not return an authorization code.");
+
+			const accessToken = await exchangeMicroBlogSignInCode(callback.code, attempt.verifier);
+			const account = await verifyMicroBlogToken(accessToken);
+			await Promise.all([
+				epilogueStorage.set(keys.authToken, account.token),
+				epilogueStorage.set(keys.currentUsername, account.username)
+			]);
+			refreshProfileAvatar();
+			navigation.goBack();
+		}
+		catch (error) {
+			Alert.alert("Error signing in", error.message);
+		}
+		finally {
+			setFinishingSignIn(false);
+		}
+		return true;
+	}, [navigation]);
+
+	useEffect(() => {
+		const subscription = Linking.addEventListener("url", event => finishSignIn(event.url));
+		Linking.getInitialURL().then(finishSignIn);
+		return () => subscription.remove();
+	}, [finishSignIn]);
+
+	async function openSignIn() {
+		if (browserOpen.current || finishingSignIn) return;
+		browserOpen.current = true;
+		setOpeningBrowser(true);
+		try {
+			const { url, attempt } = await prepareMicroBlogSignIn();
+			// Keep the attempt available if a sign-in email opens the app in a new session.
+			await epilogueStorage.set(keys.pendingMicroBlogSignIn, attempt);
+			const result = await InAppBrowser.openAuth(url, microBlogSignInRedirect);
+			browserOpen.current = false;
+			if (result.type === "success" && !await finishSignIn(result.url)) {
+				Alert.alert("Error signing in", "Micro.blog sign-in could not be verified. Please try again.");
+			}
+		}
+		catch {
+			Alert.alert("Error signing in", "Could not open Micro.blog sign-in. Please try again.");
+		}
+		finally {
+			browserOpen.current = false;
+			setOpeningBrowser(false);
+		}
+	}
+
+	return <WelcomeScreen onSignIn={openSignIn} signingIn={openingBrowser || finishingSignIn} />;
+}
+
+/* Previous native email, app-token, and Apple sign-in form.
+
 import React, { useState } from "react";
-import { TextInput, Pressable, Text, View, Image, Alert, Linking, Platform, useColorScheme, ActivityIndicator } from "react-native";
+import { TextInput, Pressable, Text, View, ScrollView, Alert, BackHandler, Keyboard, Linking, Platform, useColorScheme, ActivityIndicator } from "react-native";
 import { appleAuth, AppleButton } from '@invertase/react-native-apple-authentication';
 
 import { keys } from "../Constants";
 import { useEpilogueStyle } from '../hooks/useEpilogueStyle';
 import epilogueStorage from "../Storage";
+import { Icon } from "../Icon";
+import { WelcomeScreen } from "./WelcomeScreen";
 
 export function SignInScreen({ navigation }) {
 	const styles = useEpilogueStyle();
 	const colorScheme = useColorScheme();
 	const is_dark = (colorScheme == "dark");
 	
-	const [ email, setEmail ] = useState();
+	const [ showSignIn, setShowSignIn ] = useState(false);
+	const [ email, setEmail ] = useState("");
 	const [ emailSent, setEmailSent ] = useState(false);
 	const [ isLoading, setIsLoading ] = useState(false);
 
+	const closeSignIn = React.useCallback(() => {
+		if (isLoading) return;
+		Keyboard.dismiss();
+		setShowSignIn(false);
+		setEmailSent(false);
+		setEmail("");
+	}, [isLoading]);
+
 	React.useLayoutEffect(() => {
 		navigation.setOptions({
-			headerRight: () => (
-			!emailSent &&
-			  <Pressable onPress={() => { if (!isLoading) { onSendEmail(); } }}>
-				<Text style={styles.navbarSubmit}>Sign In</Text>
-			  </Pressable>
-			),
+			headerShown: showSignIn,
+			headerLeft: showSignIn ? () => (
+				<Pressable onPress={closeSignIn} disabled={isLoading} hitSlop={10} accessibilityRole="button" accessibilityLabel="Back to welcome">
+					<Icon name="navbar-back" color={is_dark ? "#FFFFFF" : "#000000"} size={18} style={styles.navbarBackIcon} />
+				</Pressable>
+			) : undefined,
+			headerRight: showSignIn && !emailSent ? () => (
+				<Pressable onPress={onSendEmail} disabled={isLoading} accessibilityRole="button">
+					<Text style={styles.navbarSubmit}>Sign In</Text>
+				</Pressable>
+			) : undefined
 		});
-	}, [navigation, email, emailSent, is_dark, styles, isLoading]);	
-	
-	if (Platform.OS == "ios") {
-		React.useEffect(() => {
-			return appleAuth.onCredentialRevoked(async () => {
-				console.warn("Credentials revoked");
-			});
-		}, []);
-	}
+	}, [navigation, showSignIn, email, emailSent, is_dark, styles, isLoading, closeSignIn]);
+
+	React.useEffect(() => {
+		if (Platform.OS !== "android" || !showSignIn) return;
+		const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
+			if (navigation.isFocused?.() === false) return false;
+			closeSignIn();
+			return true;
+		});
+		return () => subscription.remove();
+	}, [showSignIn, closeSignIn, navigation]);
+
+	React.useEffect(() => {
+		if (Platform.OS !== "ios") return;
+		return appleAuth.onCredentialRevoked(async () => {
+			console.warn("Credentials revoked");
+		});
+	}, []);
 	
 	async function onAppleButtonPress() {
 		try {
@@ -97,11 +206,12 @@ export function SignInScreen({ navigation }) {
 	}
 	
 	function onSendEmail() {
-		if ((email != undefined) && (email.length > 0)) {
+		const value = email.trim();
+		if (!isLoading && value.length > 0) {
 			// allow pasting in an app token
-			if (!email.includes("@")) {
+			if (!value.includes("@")) {
 				setIsLoading(true);
-				epilogueStorage.set(keys.authToken, email).then(() => {
+				epilogueStorage.set(keys.authToken, value).then(() => {
 					setIsLoading(false);
 					navigation.goBack();
 				});
@@ -109,7 +219,7 @@ export function SignInScreen({ navigation }) {
 			else {
 				setIsLoading(true);
 				let form = new FormData();
-				form.append("email", email);
+				form.append("email", value);
 				form.append("app_name", "Epilogue");
 				form.append("redirect_url", "epilogue://signin/");
 	
@@ -118,32 +228,31 @@ export function SignInScreen({ navigation }) {
 					body: form
 				};
 			
-				fetch("https://micro.blog/account/signin", options).then(response => response.json()).then(data => {
+				fetch("https://micro.blog/account/signin", options).then(async response => {
+					const data = await response.json();
+					if (!response.ok || data.error) throw new Error(data.error || "Please try again.");
+					setEmail(value);
 					setEmailSent(true);
 					setIsLoading(false);
-				}).catch(() => {
+				}).catch(error => {
 					setIsLoading(false);
-					Alert.alert("Error signing in");
+					Alert.alert("Error signing in", error.message);
 				});
 			}
 		}
 	}
 	
+	if (!showSignIn) return <WelcomeScreen onSignIn={() => setShowSignIn(true)} />;
+
 	return (
 		<View style={{ flex: 1 }}>
 			{ emailSent === false ? (
-				<View style={styles.signIn}>
-					<View style={styles.signInHeader}>
-						<Text style={styles.signInTextHeader}>
-							Epilogue is a companion app for Micro.blog. It uses Micro.blog’s bookshelves to help you track which books you are reading or want to read. You can blog directly from Epilogue.
-						</Text>
-					</View>
-					
+				<ScrollView style={styles.signIn} keyboardShouldPersistTaps="handled">
 					<View style={styles.signInContent}>
 						<Text style={[styles.signInText, { fontWeight: "500" }]}>
 							Enter your Micro.blog account email address and you'll receive a link to sign in:
 						</Text>
-						<TextInput style={styles.signInInput} value={email} onChangeText={setEmail} onEndEditing={() => { if (!isLoading) { onSendEmail(); } }} returnKeyType="done" placeholder="email@email.com" keyboardType="email-address" autoCapitalize="none" autoCorrect={false} autoFocus={true} />
+						<TextInput style={styles.signInInput} value={email} onChangeText={setEmail} onSubmitEditing={onSendEmail} returnKeyType="done" placeholder="email@email.com" keyboardType="email-address" autoCapitalize="none" autoCorrect={false} autoFocus={true} />
 					
 						{ Platform.OS == "ios" &&
 							<Text style={styles.signInWithAppleIntro}>Don't have an account? Sign in with your Apple ID:</Text>
@@ -161,7 +270,7 @@ export function SignInScreen({ navigation }) {
 							</View>
 						}
 					</View>
-				</View>
+				</ScrollView>
 				
 				
 			) : (
@@ -173,7 +282,7 @@ export function SignInScreen({ navigation }) {
 						<Text style={styles.signInText}>
 							Check your email on this device for a link to finish signing in.
 						</Text>
-						<Pressable onPress={() => { setEmailSent(false); setEmail(undefined); }}>
+						<Pressable onPress={() => { setEmailSent(false); setEmail(""); }}>
 							<Text style={styles.signInLink}>Try a different email</Text>
 						</Pressable>
 					</View>
@@ -187,3 +296,4 @@ export function SignInScreen({ navigation }) {
 		</View>
 	);
 }
+*/
