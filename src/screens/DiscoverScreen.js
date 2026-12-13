@@ -147,12 +147,16 @@ export function DiscoverScreen({ navigation }) {
 		const requestID = ++feedRequestRef.current;
 		setLoadError(null);
 		try {
-			const endpoint = discoverSources.find(item => item.id === sourceRef.current).url;
-			const response = await fetch(endpoint);
+			const feedSource = discoverSources.find(item => item.id === sourceRef.current);
+			const response = await fetch(feedSource.url);
 			if (response.ok === false) throw new Error("Feed request failed");
 			const feed = await response.json();
 			if (!Array.isArray(feed.items)) throw new Error("Invalid book feed");
-			if (requestID === feedRequestRef.current) setData(feed.items);
+			if (requestID !== feedRequestRef.current) return;
+			// The Micro.blog feed also includes posts tagged with 📚 without a linked book.
+			setData(feedSource.id === "microblog"
+				? feed.items.filter(item => String(item?._microblog?.isbn ?? "").trim().length > 0)
+				: feed.items);
 		} catch (error) {
 			if (requestID === feedRequestRef.current) setLoadError("Couldn't load books. Please try again.");
 		} finally {

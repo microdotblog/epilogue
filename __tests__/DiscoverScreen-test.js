@@ -39,9 +39,9 @@ afterEach(async () => {
 	readBookshelfIDsContainingBook.mockImplementation(async () => []);
 });
 
-async function openDiscover(isPad) {
+async function openDiscover(isPad, items = [book]) {
 	Object.defineProperty(Platform, "isPad", { configurable: true, value: isPad });
-	global.fetch = jest.fn(async () => ({ json: async () => ({ items: [book] }) }));
+	global.fetch = jest.fn(async () => ({ json: async () => ({ items }) }));
 	let focus;
 	const navigation = { navigate: jest.fn(), setOptions: jest.fn(), addListener: (event, handler) => { if (event === "focus") focus = handler; return () => {}; } };
 	await renderer.act(async () => { screen = renderer.create(<DiscoverScreen navigation={navigation} />); });
@@ -160,6 +160,22 @@ it("handles an unavailable feed and allows retrying it", async () => {
 	await renderer.act(async () => retry.props.onPress());
 	expect(global.fetch).toHaveBeenLastCalledWith("https://micro.blog/posts/discover/books/bestsellers");
 	expect(screen.root.findByType(FlatList).props.data).toEqual([book]);
+});
+
+it("skips posts without books and opens the linked book in a mixed Discover feed", async () => {
+	const linked = { id: book.id, url: book.url, author: book.authors[0], _microblog: book._microblog };
+	const { navigation } = await openDiscover(false, [
+		{ id: "2", content_html: "<p>📚 Library day</p>", _microblog: { is_bookmark: false } },
+		linked,
+		{ id: "3", content_html: "<p>Reading</p>" },
+		{ id: "4", _microblog: { isbn: " " } }
+	]);
+	expect(screen.root.findByType(FlatList).props.data).toEqual([linked]);
+	await renderer.act(async () => screen.root.findByType(TouchableOpacity).props.onPress());
+	expect(navigation.navigate).toHaveBeenCalledWith("PostDetails", {
+		post: expect.objectContaining({ url: linked.url, username: "reader" }),
+		book: expect.objectContaining({ isbn: linked._microblog.isbn, title: "A book" })
+	});
 });
 
 it("opens a post preview only for recently blogged books", async () => {
