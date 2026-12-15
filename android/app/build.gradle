@@ -48,8 +48,8 @@ android {
         applicationId "blog.micro.epilogue"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 69
-        versionName "3.0.1"
+        versionCode 70
+        versionName "3.0.2"
     }
     signingConfigs {
         debug {
