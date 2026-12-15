@@ -16,6 +16,8 @@ import { BookSearchField } from "../BookSearchField";
 import { SwipeableRemoveRow } from "../SwipeableRemoveRow";
 import { refreshProfileAvatar, useProfileHeader } from "../ProfileHeaderButton";
 import { SidebarBookshelvesContext, SidebarVisibleContext } from "../navigation/SidebarContext";
+import { fetchWithMicroBlogSession } from "../MicroBlogSession";
+import { verifyMicroBlogToken } from "../MicroBlogSignIn";
 import {
 	booksFromJSONFeed,
 	cacheBookshelfDataForID,
@@ -189,12 +191,6 @@ export function HomeScreen({ navigation }) {
 					epilogueStorage.get(keys.currentBlogID),
 					epilogueStorage.get(keys.blogCount)
 				]);
-				// Browser sign-in verifies the token and saves the username before returning here.
-				if (!blogID && !await epilogueStorage.get(keys.currentUsername)) {
-					verifyToken(auth_token);
-					return;
-				}
-
 				reportActivity(auth_token);
 				if (!blogID || !blogCount) loadBlogs();
 
@@ -204,7 +200,7 @@ export function HomeScreen({ navigation }) {
 					if (!hydratedBooks.current) {
 						hydratedBooks.current = true;
 						await hydrateSavedBooks(auth_token);
-						if (await epilogueStorage.get(keys.currentSearch) || await epilogueStorage.get(keys.authToken) !== auth_token) return;
+						if (await epilogueStorage.get(keys.currentSearch) || !await epilogueStorage.get(keys.authToken)) return;
 					}
 					loadBookshelves(navigation);
 				}
@@ -284,46 +280,21 @@ export function HomeScreen({ navigation }) {
 		});
 	}
 	
-	function verifyToken(token) {		
-		let form = new FormData();
-		form.append("token", token);
-		
-		var options = {
-			method: "POST",
-			body: form
-		};
-		
-		fetch("https://micro.blog/account/verify", options).then(response => response.json()).then(data => {
-			if (data.error) {
-				Alert.alert("Error signing in", data.error);
-			}
-			else {
-				let username = data.username;
-				let new_token = data.token;
-				let blog_name = data.default_site;
-	
-				// if no pref for blog, load blogs and set default
-				epilogueStorage.get(keys.currentBlogID).then(blog_id => {
-					if ((blog_id == null) || (blog_id.length == 0)) {
-						loadBlogs();
-					}
-				});
-			
-				// Save the account before loading books or reporting activity.
-				Promise.all([
-					epilogueStorage.set(keys.authToken, new_token),
-					epilogueStorage.set(keys.currentUsername, username)
-				]).then(() => {
-					reportActivity(new_token, username);
-					refreshProfileAvatar();
-					loadBookshelves(navigation);
-
-					// close sign-in screen if it was open
-					navigation.goBack();				
-				});
-
-			}
-		});
+	async function verifyToken(token) {
+		try {
+			const account = await verifyMicroBlogToken(token);
+			await Promise.all([
+				epilogueStorage.set(keys.authToken, account.token),
+				epilogueStorage.set(keys.currentUsername, account.username)
+			]);
+			if (!await epilogueStorage.get(keys.currentBlogID)) loadBlogs();
+			reportActivity(account.token, account.username);
+			refreshProfileAvatar();
+			loadBookshelves(navigation);
+			navigation.goBack();
+		} catch (error) {
+			Alert.alert("Error signing in", error.message);
+		}
 	}
   
   	function loadBlogs() {
@@ -353,7 +324,7 @@ export function HomeScreen({ navigation }) {
 						use_url = use_url + "?q=config";
 					}
 					
-					fetch(use_url, options).then(response => response.json()).then(data => {
+					fetchWithMicroBlogSession(use_url, options).then(response => response.json()).then(data => {
 						const destinations = data.destination || [];
 						epilogueStorage.set(keys.blogCount, destinations.length);
 
@@ -404,7 +375,7 @@ export function HomeScreen({ navigation }) {
 				}
 			};
 						
-			return fetch("https://micro.blog/books/bookshelves/" + bookshelf_id, options).then(response => {
+			return fetchWithMicroBlogSession("https://micro.blog/books/bookshelves/" + bookshelf_id, options).then(response => {
 				if (response.ok === false) throw new Error("Could not load books");
 				return response.json();
 			}).then(data => {
@@ -485,7 +456,7 @@ export function HomeScreen({ navigation }) {
 				}
 			};
 
-			return fetch("https://micro.blog/books/bookshelves", options).then(response => {
+			return fetchWithMicroBlogSession("https://micro.blog/books/bookshelves", options).then(response => {
 				if (response.ok === false) throw new Error("Could not load bookshelves");
 				return response.json();
 			}).then(data => {
@@ -742,7 +713,7 @@ export function HomeScreen({ navigation }) {
 				};
 
 				let url = "https://micro.blog/books/bookshelves/" + target_bookshelf_id + "/remove/" + bookID;
-				fetch(url, options).then(response => response.json()).then(data => {
+				fetchWithMicroBlogSession(url, options).then(response => response.json()).then(data => {
 					refreshAllBookshelfCachesInBackground();
 					if (target_bookshelf_id == current_bookshelf.id) {
 						loadBooks(current_bookshelf);

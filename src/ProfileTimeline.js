@@ -2,6 +2,9 @@ import React, { useEffect, useState } from "react";
 import { ActivityIndicator, Button, Platform, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { WebView } from "react-native-webview";
 import { defaultTreeAdapter, parse, parseFragment, serialize } from "parse5";
+import { keys } from "./Constants";
+import { fetchWithMicroBlogSession } from "./MicroBlogSession";
+import storage from "./Storage";
 
 const baseURL = "https://micro.blog/";
 const interactiveElements = new Set(["script", "iframe", "object", "embed", "form", "button", "input", "meta", "base"]);
@@ -59,7 +62,7 @@ function readOnlyTimeline(html, background) {
 	return serialize(document);
 }
 
-export function ProfileTimeline({ username, token, dark }) {
+export function ProfileTimeline({ username, dark }) {
 	const { fontScale } = useWindowDimensions();
 	const backgroundColor = dark ? "#212936" : "#FFFFFF";
 	const color = dark ? "#E5E7EB" : "#171717";
@@ -75,7 +78,10 @@ export function ProfileTimeline({ username, token, dark }) {
 		setHeight(null);
 		async function loadTimeline() {
 			try {
-				const response = await fetch(url, {
+				const token = await storage.get(keys.authToken);
+				if (controller.signal.aborted) return;
+				if (!token) throw new Error("Sign-in required");
+				const response = await fetchWithMicroBlogSession(url, {
 					credentials: "omit",
 					headers: { Authorization: `Bearer ${token}` },
 					signal: controller.signal
@@ -89,7 +95,7 @@ export function ProfileTimeline({ username, token, dark }) {
 		}
 		loadTimeline();
 		return () => controller.abort();
-	}, [url, token, backgroundColor, loadAttempt]);
+	}, [url, backgroundColor, loadAttempt]);
 
 	function onTimelineSize(event) {
 		const measuredHeight = Number(event.nativeEvent.data);

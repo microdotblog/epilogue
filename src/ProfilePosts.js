@@ -4,6 +4,7 @@ import { DeviceEventEmitter } from "react-native";
 import { keys } from "./Constants";
 import epilogueStorage from "./Storage";
 import { deleteProfilePostsCache, mergeProfilePosts, WATCHED_POSTS_CACHE } from "./ProfilePostsCache";
+import { fetchWithMicroBlogSession } from "./MicroBlogSession";
 
 export const profilePostDeletedEvent = "epilogueProfilePostDeleted";
 export const profilePostSavedEvent = "epilogueProfilePostSaved";
@@ -32,7 +33,7 @@ export async function fetchProfilePostsPage(context, source, offset, limit, sign
 	const params = { q: "source", offset: String(offset), filter: source.filter };
 	if (limit) params.limit = String(limit);
 	if (context.blogID) params["mp-destination"] = context.blogID;
-	const response = await fetch(context.endpoint + separator + new URLSearchParams(params).toString(), {
+	const response = await fetchWithMicroBlogSession(context.endpoint + separator + new URLSearchParams(params).toString(), {
 		headers: { Authorization: "Bearer " + context.token },
 		signal
 	});
@@ -46,7 +47,7 @@ export async function deleteProfilePost(context, url) {
 	if (!context?.token || !url) throw new Error("Missing Micropub credentials or post URL");
 	const fields = { action: "delete", url };
 	if (context.blogID) fields["mp-destination"] = context.blogID;
-	const response = await fetch(context.endpoint, {
+	const response = await fetchWithMicroBlogSession(context.endpoint, {
 		method: "POST",
 		headers: { Authorization: "Bearer " + context.token, "Content-Type": "application/json" },
 		body: JSON.stringify(fields)

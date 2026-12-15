@@ -2,6 +2,7 @@ import { Edition } from "./Edition";
 import { keys } from "../Constants";
 import epilogueStorage from "../Storage";
 import { isBookISBN, normalizedISBN } from "../ISBN";
+import { fetchWithMicroBlogSession } from "../MicroBlogSession";
 
 export class Book {	
 	constructor(isbn, title, author, cover_url) {
@@ -214,7 +215,7 @@ export class Book {
 				};
 			}
 
-			fetch("https://micro.blog/books/search?q=" + q + "&format=jsonfeed", options).then(response => response.json()).then(data => {
+			fetchWithMicroBlogSession("https://micro.blog/books/search?q=" + q + "&format=jsonfeed", options).then(response => response.json()).then(data => {
 				var results = [];
 				
 				if (data.items != undefined) {

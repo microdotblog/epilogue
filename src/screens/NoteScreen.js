@@ -5,6 +5,7 @@ import { useEpilogueStyle } from "../hooks/useEpilogueStyle";
 import epilogueStorage from "../Storage";
 import { keys } from "../Constants";
 import CryptoUtils from '../utils/crypto';
+import { fetchWithMicroBlogSession } from "../MicroBlogSession";
 
 export function NoteScreen({ route, navigation }) {
   const styles = useEpilogueStyle();
@@ -39,7 +40,7 @@ export function NoteScreen({ route, navigation }) {
       if (route.params.note?.id != null) form.append("id", route.params.note.id);
 
       const token = await epilogueStorage.get(keys.authToken);
-      const response = await fetch("https://micro.blog/notes", {
+      const response = await fetchWithMicroBlogSession("https://micro.blog/notes", {
         method: "POST",
         body: form,
         headers: { Authorization: "Bearer " + token }

@@ -11,6 +11,7 @@ import { Icon } from "../Icon";
 import { profilePostSavedEvent, watchedPostSources } from "../ProfilePosts";
 import { deleteProfilePostsCache, WATCHED_POSTS_CACHE } from "../ProfilePostsCache";
 import HighlightingText from "../components/text/highlighting_text";
+import { fetchWithMicroBlogSession } from "../MicroBlogSession";
 
 export function PostScreen({ route, navigation }) {
 	const styles = useEpilogueStyle();
@@ -166,7 +167,7 @@ export function PostScreen({ route, navigation }) {
 				if (blogID) form.append("mp-destination", blogID);
 				options = { method: "POST", headers: { Authorization: `Bearer ${token}` }, body: form };
 			}
-			const response = await fetch("https://micro.blog/micropub", options);
+			const response = await fetchWithMicroBlogSession("https://micro.blog/micropub", options);
 			if (!response.ok) throw new Error("Could not save book calendar page");
 			navigation.goBack();
 		} catch {
@@ -308,7 +309,7 @@ export function PostScreen({ route, navigation }) {
 											navigation.goBack();
 										}
 										else {
-											return fetch(use_url, options).then(async response => {
+											return fetchWithMicroBlogSession(use_url, options).then(async response => {
 												if (!response.ok) throw new Error("Could not send post");
 												if (isEditing || watchedPostSources.some(source => fullText.includes(source.filter))) {
 													const username = await epilogueStorage.get(keys.currentUsername);

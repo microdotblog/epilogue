@@ -6,6 +6,7 @@ import { booksFromJSONFeed, readBookshelfIDsContainingBook, resolveOwningBookshe
 import { keys } from "../Constants";
 import { Icon } from "../Icon";
 import epilogueStorage from "../Storage";
+import { fetchWithMicroBlogSession } from "../MicroBlogSession";
 
 export function AuthorBooksScreen({ route, navigation }) {
 	const is_dark = (useColorScheme() == "dark");
@@ -69,7 +70,7 @@ export function AuthorBooksScreen({ route, navigation }) {
 			}
 
 			const url = "https://micro.blog/books/authors/" + encodeURIComponent(author_id) + "?format=jsonfeed";
-			const response = await fetch(url, options);
+			const response = await fetchWithMicroBlogSession(url, options);
 			if (!response.ok) {
 				throw new Error("Could not load books");
 			}

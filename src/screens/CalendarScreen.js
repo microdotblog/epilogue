@@ -7,6 +7,7 @@ import { calendarMonthsFromResponse } from "../CalendarData";
 import { keys } from "../Constants";
 import epilogueStorage from "../Storage";
 import { webURL } from "../utils/postPreviewHTML";
+import { fetchWithMicroBlogSession } from "../MicroBlogSession";
 
 export function CalendarScreen({ navigation, pageLoading = false, listRef }) {
 	const dark = useColorScheme() === "dark";
@@ -29,7 +30,7 @@ export function CalendarScreen({ navigation, pageLoading = false, listRef }) {
 		try {
 			const token = await epilogueStorage.get(keys.authToken);
 			if (!token) throw new Error("Missing sign-in token");
-			const response = await fetch("https://micro.blog/books/calendar", { headers: { Authorization: `Bearer ${token}` } });
+			const response = await fetchWithMicroBlogSession("https://micro.blog/books/calendar", { headers: { Authorization: `Bearer ${token}` } });
 			if (!response.ok) throw new Error("Could not load book calendar");
 			const months = calendarMonthsFromResponse(await response.json());
 			const savedShelves = await epilogueStorage.get(keys.allBookshelves).catch(() => []);

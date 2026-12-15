@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import type { Node } from "react";
-import { Alert, LogBox, ActivityIndicator, useColorScheme, Pressable, Button, Image, FlatList, StyleSheet, Text, SafeAreaView, View, ScrollView, Platform, StatusBar } from "react-native";
-import { NavigationContainer, DefaultTheme } from "@react-navigation/native";
+import { Alert, AppState, DeviceEventEmitter, LogBox, ActivityIndicator, useColorScheme, Pressable, Button, Image, FlatList, StyleSheet, Text, SafeAreaView, View, ScrollView, Platform, StatusBar } from "react-native";
+import { createNavigationContainerRef, NavigationContainer, DefaultTheme } from "@react-navigation/native";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { MenuView } from "@react-native-menu/menu";
 import changeNavigationBarColor from "react-native-navigation-bar-color";
@@ -12,6 +12,7 @@ import { androidNavbarTitleStyle } from "./src/Styles";
 import { useEpilogueStyle } from './src/hooks/useEpilogueStyle';
 import epilogueStorage from "./src/Storage";
 import { NavbarLeadingButton } from "./src/navigation/NavbarLeadingButton";
+import { microBlogTokenRejectedEvent, refreshMicroBlogSession } from "./src/MicroBlogSession";
 
 import { HomeScreen } from "./src/screens/HomeScreen";
 import { TabsScreen } from "./src/screens/TabsScreen";
@@ -26,6 +27,7 @@ import { CreateAccountScreen } from "./src/screens/CreateAccountScreen";
 import { NotesKeyScreen } from "./src/screens/NotesKeyScreen";
 
 const Stack = createNativeStackNavigator();
+const rootNavigation = createNavigationContainerRef();
 
 const EpilogueDarkTheme = {
   dark: true,
@@ -46,6 +48,33 @@ const App: () => Node = () => {
   const navbarTint = is_dark ? "#FFFFFF" : "#000000";
   const systemBarBackgroundColor = is_dark ? "#141723" : "#FFFFFF";
   const statusBarStyle = is_dark ? "light-content" : "dark-content";
+  const needsSignIn = React.useRef(false);
+
+  const showSignIn = React.useCallback(() => {
+    if (!needsSignIn.current || !rootNavigation.isReady()) return;
+    needsSignIn.current = false;
+    if (rootNavigation.getCurrentRoute()?.name !== "SignIn") {
+      rootNavigation.navigate("SignIn", { reauthenticate: true });
+    }
+  }, []);
+
+  React.useLayoutEffect(() => {
+    const subscription = DeviceEventEmitter.addListener(microBlogTokenRejectedEvent, () => {
+      needsSignIn.current = true;
+      showSignIn();
+    });
+    return () => subscription.remove();
+  }, [showSignIn]);
+
+  React.useEffect(() => {
+    let previousState = AppState.currentState;
+    const subscription = AppState.addEventListener("change", state => {
+      if (state === "active" && previousState !== "active") void refreshMicroBlogSession();
+      previousState = state;
+    });
+    if (previousState === "active") void refreshMicroBlogSession();
+    return () => subscription.remove();
+  }, []);
 
   LogBox.ignoreAllLogs();
   epilogueStorage.remove(keys.currentSearch);
@@ -61,7 +90,7 @@ const App: () => Node = () => {
         barStyle={statusBarStyle}
         translucent={false}
       />
-      <NavigationContainer theme={is_dark ? EpilogueDarkTheme : DefaultTheme}>
+      <NavigationContainer ref={rootNavigation} onReady={showSignIn} theme={is_dark ? EpilogueDarkTheme : DefaultTheme}>
       <Stack.Navigator
         screenOptions={{
           headerTitleStyle: androidNavbarTitleStyle,

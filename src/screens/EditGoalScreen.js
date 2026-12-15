@@ -6,6 +6,7 @@ import { useEpilogueStyle } from '../hooks/useEpilogueStyle';
 import epilogueStorage from "../Storage";
 import { Icon } from "../Icon";
 import { booksFromJSONFeed, readBookshelfIDsContainingBook, resolveOwningBookshelf } from "../BookshelfCache";
+import { fetchWithMicroBlogSession } from "../MicroBlogSession";
 
 export function EditGoalScreen({ route, navigation }) {
 	const styles = useEpilogueStyle();
@@ -36,7 +37,7 @@ export function EditGoalScreen({ route, navigation }) {
 				}
 			};
 						
-			fetch("https://micro.blog/books/goals/" + id, options).then(response => response.json()).then(data => {
+			fetchWithMicroBlogSession("https://micro.blog/books/goals/" + id, options).then(response => response.json()).then(data => {
 				const new_items = booksFromJSONFeed(data);
 				
 				setBooks(new_items);
@@ -94,7 +95,7 @@ export function EditGoalScreen({ route, navigation }) {
 			};
 
 			let url = "https://micro.blog/books/goals/" + id;
-			fetch(url, options).then(response => response.json()).then(data => {
+			fetchWithMicroBlogSession(url, options).then(response => response.json()).then(data => {
 				navigation.goBack();
 			});
 		});

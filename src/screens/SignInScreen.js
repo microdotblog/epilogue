@@ -1,17 +1,20 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, Linking } from "react-native";
 import { InAppBrowser } from "react-native-inappbrowser-reborn";
+import { clearAccountSettings } from "../AccountSettings";
 import { keys } from "../Constants";
 import { exchangeMicroBlogSignInCode, microBlogSignInCallback, microBlogSignInRedirect, prepareMicroBlogSignIn, verifyMicroBlogToken } from "../MicroBlogSignIn";
 import { refreshProfileAvatar } from "../ProfileHeaderButton";
 import epilogueStorage from "../Storage";
 import { WelcomeScreen } from "./WelcomeScreen";
 
-export function SignInScreen({ navigation }) {
+export function SignInScreen({ navigation, route }) {
 	const [openingBrowser, setOpeningBrowser] = useState(false);
 	const [finishingSignIn, setFinishingSignIn] = useState(false);
 	const browserOpen = useRef(false);
 	const handledState = useRef(null);
+	const didSignIn = useRef(false);
+	const reauthenticate = route?.params?.reauthenticate;
 
 	const finishSignIn = useCallback(async url => {
 		const callback = microBlogSignInCallback(url);
@@ -32,12 +35,20 @@ export function SignInScreen({ navigation }) {
 
 			const accessToken = await exchangeMicroBlogSignInCode(callback.code, attempt.verifier);
 			const account = await verifyMicroBlogToken(accessToken);
+			const previousUsername = reauthenticate ? await epilogueStorage.get(keys.currentUsername) : null;
+			const changedAccount = previousUsername != null && String(previousUsername).toLowerCase() !== account.username.toLowerCase();
+			if (changedAccount) await clearAccountSettings();
 			await Promise.all([
 				epilogueStorage.set(keys.authToken, account.token),
 				epilogueStorage.set(keys.currentUsername, account.username)
 			]);
 			refreshProfileAvatar();
-			navigation.goBack();
+			didSignIn.current = true;
+			if (changedAccount) {
+				navigation.reset({ index: 0, routes: [{ name: "Tabs" }] });
+			} else {
+				navigation.goBack();
+			}
 		}
 		catch (error) {
 			Alert.alert("Error signing in", error.message);
@@ -46,7 +57,14 @@ export function SignInScreen({ navigation }) {
 			setFinishingSignIn(false);
 		}
 		return true;
-	}, [navigation]);
+	}, [navigation, reauthenticate]);
+
+	useEffect(() => {
+		if (!reauthenticate) return;
+		return navigation.addListener("beforeRemove", event => {
+			if (!didSignIn.current) event.preventDefault();
+		});
+	}, [navigation, reauthenticate]);
 
 	useEffect(() => {
 		const subscription = Linking.addEventListener("url", event => finishSignIn(event.url));

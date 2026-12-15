@@ -5,11 +5,12 @@ import { booksFromJSONFeed } from "./BookshelfCache";
 import { keys } from "./Constants";
 import { useEpilogueStyle } from "./hooks/useEpilogueStyle";
 import storage from "./Storage";
+import { fetchWithMicroBlogSession } from "./MicroBlogSession";
 
 const bookshelvesURL = "https://micro.blog/books/bookshelves";
 
 async function fetchFeed(url, options) {
-	const response = await fetch(url, options);
+	const response = await fetchWithMicroBlogSession(url, options);
 	if (!response.ok) throw new Error("Could not load bookshelf");
 	return response.json();
 }

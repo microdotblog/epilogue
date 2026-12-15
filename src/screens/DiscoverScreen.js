@@ -15,6 +15,7 @@ import { Book } from "../models/Book";
 import { BookSearchField } from "../BookSearchField";
 import { useProfileHeader } from "../ProfileHeaderButton";
 import { booksFromJSONFeed, readBookshelfIDsContainingBook, refreshAllBookshelfCachesInBackground } from "../BookshelfCache";
+import { fetchWithMicroBlogSession } from "../MicroBlogSession";
 
 const discoverSources = [
 	{ id: "microblog", label: "Recently blogged on Micro.blog", icon: require("../../images/mb.png"), url: "https://micro.blog/posts/discover/books" },
@@ -206,7 +207,7 @@ export function DiscoverScreen({ navigation }) {
 		
 			// setProgressAnimating(true);
 		
-			fetch("https://micro.blog/books", options).then(response => response.json()).then(data => {
+			fetchWithMicroBlogSession("https://micro.blog/books", options).then(response => response.json()).then(data => {
 				refreshAllBookshelfCachesInBackground();
 				console.log("Copied");
 			});

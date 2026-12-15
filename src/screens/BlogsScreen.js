@@ -5,6 +5,7 @@ import { FlatList, ActivityIndicator, Pressable, StyleSheet, Text, View } from "
 import { keys } from "../Constants";
 import { useEpilogueStyle } from "../hooks/useEpilogueStyle";
 import epilogueStorage from "../Storage";
+import { fetchWithMicroBlogSession } from "../MicroBlogSession";
 
 export function BlogsScreen({ navigation }) {
 	const styles = useEpilogueStyle()
@@ -52,7 +53,7 @@ export function BlogsScreen({ navigation }) {
 						use_url = use_url + "?q=config";
 					}
 							
-					fetch(use_url, options).then(response => response.json()).then(data => {
+					fetchWithMicroBlogSession(use_url, options).then(response => response.json()).then(data => {
 						var new_items = [];
 						const destinations = data.destination || [];
 						for (let blog of destinations) {

@@ -2,6 +2,7 @@ import RNFS from "react-native-fs";
 
 import { keys } from "./Constants";
 import epilogueStorage from "./Storage";
+import { fetchWithMicroBlogSession } from "./MicroBlogSession";
 
 const bookshelvesCacheDirectory = RNFS.CachesDirectoryPath + "/Bookshelves";
 const latestBooksCachePath = RNFS.CachesDirectoryPath + "/LatestBooks.json";
@@ -317,7 +318,7 @@ function refreshBookshelfCache(bookshelf, auth_token, generation) {
 		}
 	};
 
-	return fetch("https://micro.blog/books/bookshelves/" + bookshelf.id, options)
+	return fetchWithMicroBlogSession("https://micro.blog/books/bookshelves/" + bookshelf.id, options)
 		.then(response => {
 			if (response.ok === false) throw new Error("Could not refresh bookshelf cache");
 			return response.json();

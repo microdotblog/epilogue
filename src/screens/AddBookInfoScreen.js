@@ -7,6 +7,7 @@ import { useEpilogueStyle } from "../hooks/useEpilogueStyle";
 import epilogueStorage from "../Storage";
 import { Icon } from "../Icon";
 import { deleteLatestBooksCache, refreshAllBookshelfCachesInBackground } from "../BookshelfCache";
+import { fetchWithMicroBlogSession } from "../MicroBlogSession";
 
 export function AddBookInfoScreen({ route, navigation }) {
 	const styles = useEpilogueStyle();
@@ -113,7 +114,7 @@ export function AddBookInfoScreen({ route, navigation }) {
 				}
 			};
 
-			fetch("https://micro.blog/books", options).then(response => {
+			fetchWithMicroBlogSession("https://micro.blog/books", options).then(response => {
 				if (!response.ok) {
 					throw new Error("Could not add book.");
 				}

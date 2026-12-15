@@ -6,6 +6,7 @@ import { keys, libbyAPIURL, libbyConnectedEvent } from "../Constants";
 import { useEpilogueStyle } from "../hooks/useEpilogueStyle";
 import { LibbyBooksGrid, useLibbyBooks } from "../LibbyBooksGrid";
 import storage from "../Storage";
+import { fetchWithMicroBlogSession } from "../MicroBlogSession";
 
 const pollInterval = 2000;
 const pollTimeout = 5 * 60 * 1000;
@@ -69,7 +70,7 @@ function useLibbyConnection(onStateChange) {
 
 			async function checkStatus() {
 				try {
-				const response = await fetch(`${libbyAPIURL}/status`, { headers, signal });
+				const response = await fetchWithMicroBlogSession(`${libbyAPIURL}/status`, { headers, signal });
 					const data = await response.json().catch(() => null);
 					if (signal.aborted) return;
 					if (response.ok) handleStatus(data, statusError);
@@ -92,7 +93,7 @@ function useLibbyConnection(onStateChange) {
 				await checkStatus();
 			}
 			else {
-			const response = await fetch(`${libbyAPIURL}/connect`, {
+				const response = await fetchWithMicroBlogSession(`${libbyAPIURL}/connect`, {
 					method: "POST",
 					headers: { ...headers, "Content-Type": "application/json" },
 					body: JSON.stringify({ code: setupCode }),

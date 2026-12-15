@@ -7,6 +7,7 @@ import epilogueStorage from "../Storage";
 import { useEpilogueStyle } from "../hooks/useEpilogueStyle";
 import { Icon } from "../Icon";
 import { MovieRow, useAddToWatchlist, WatchlistToast } from "../MovieRow";
+import { fetchWithMicroBlogSession } from "../MicroBlogSession";
 
 export function TVEpisodesScreen({ navigation, route }) {
 	const styles = useEpilogueStyle();
@@ -42,7 +43,7 @@ export function TVEpisodesScreen({ navigation, route }) {
 				};
 			}
 
-			fetch("https://micro.blog/movies/discover/" + id + "/seasons/" + season, options).then(response => response.json()).then(data => {
+			fetchWithMicroBlogSession("https://micro.blog/movies/discover/" + id + "/seasons/" + season, options).then(response => response.json()).then(data => {
 				const items = data.items || [];
 				const new_episodes = items.map((item, index) => {
 					const metadata = item._microblog || {};

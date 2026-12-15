@@ -17,6 +17,7 @@ import { fetchMovieWatchlist, movieWatchlistChangedEvent, removeMovieFromWatchli
 import { fetchWatchedPosts, loadProfilePostsContext, profilePostDeletedEvent, profilePostSavedEvent } from "../ProfilePosts";
 import { ProfilePostRow } from "../ProfilePostRow";
 import { deleteProfilePostsCache, readProfilePostsCache, WATCHED_POSTS_CACHE, writeProfilePostsCache } from "../ProfilePostsCache";
+import { fetchWithMicroBlogSession } from "../MicroBlogSession";
 
 const movieViews = [
 	{ id: "movies", title: "Movies" },
@@ -176,7 +177,7 @@ export function MoviesScreen({ navigation }) {
 			const token = await epilogueStorage.get(keys.authToken);
 			const options = token ? { headers: { Authorization: "Bearer " + token } } : {};
 			const endpoint = query ? "search?" + new URLSearchParams({ q: query }).toString() : "discover";
-			const response = await fetch("https://micro.blog/movies/" + endpoint, options);
+			const response = await fetchWithMicroBlogSession("https://micro.blog/movies/" + endpoint, options);
 			if (response.ok === false) throw new Error("Could not download movies");
 			const data = await response.json();
 			if (requestID !== activeMoviesRequestRef.current) return;

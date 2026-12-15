@@ -8,11 +8,12 @@ import { keys, libbyAPIURL } from "../Constants";
 import { useEpilogueStyle } from '../hooks/useEpilogueStyle';
 import { useProfilePostActions } from "../hooks/useProfilePostActions";
 import epilogueStorage from "../Storage";
-import { clearBookCaches } from "../BookshelfCache";
+import { clearAccountSettings } from "../AccountSettings";
 import { Icon } from "../Icon";
-import { readProfilePostsCache, writeProfilePostsCache, clearProfilePostsCaches, mergeProfilePosts } from "../ProfilePostsCache";
+import { readProfilePostsCache, writeProfilePostsCache, mergeProfilePosts } from "../ProfilePostsCache";
 import { fetchProfilePostsPage, loadProfilePostsContext, moviePostSources, parseProfilePosts, profilePostDeletedEvent } from "../ProfilePosts";
 import { ProfilePostRow } from "../ProfilePostRow";
+import { fetchWithMicroBlogSession } from "../MicroBlogSession";
 
 const profilePostSources = [
 	{ filter: "micro.blog/books/", media_type: "book" },
@@ -109,7 +110,7 @@ export function ProfileScreen({ navigation }) {
 		try {
 			const token = await epilogueStorage.get(keys.authToken);
 			if (signal.aborted || !token) return;
-			const response = await fetch(`${libbyAPIURL}/status`, {
+			const response = await fetchWithMicroBlogSession(`${libbyAPIURL}/status`, {
 				headers: { Authorization: `Bearer ${token}` },
 				signal
 			});
@@ -248,7 +249,8 @@ export function ProfileScreen({ navigation }) {
 		  {
 			text: "Sign Out",
 			onPress: async () => {
-			  await clearSettings();
+			  activePostsLoad.current += 1;
+			  await clearAccountSettings();
 			  // Profile can open above any iPad detail stack. Reset them all so
 			  // Bookshelves takes the user through the normal sign-in flow.
 			  navigation.reset({ index: 0, routes: [{ name: "Tabs" }] });
@@ -257,20 +259,6 @@ export function ProfileScreen({ navigation }) {
 		]);
 	}
 	  
-	function clearSettings() {
-		activePostsLoad.current += 1;
-		clearProfilePostsCaches();
-		clearBookCaches();
-		return Promise.all([
-			keys.authToken, keys.currentUsername, keys.currentBlogID,
-			keys.currentBlogName, keys.blogCount, keys.currentBookshelf,
-			keys.currentSearch, keys.currentText, keys.currentPostURL,
-			keys.allBookshelves, keys.meURL, keys.authState, keys.authURL,
-			keys.tokenURL, keys.micropubURL, keys.micropubToken,
-			keys.lastMicropubToken, keys.appleUserID, keys.appleIdentityToken, keys.notesKey
-		].map(key => epilogueStorage.remove(key)));
-	}
-
 	function setupSignOutButton() {
 		navigation.setOptions({
 			headerRight: () => (

@@ -5,6 +5,7 @@ import { keys } from "../Constants";
 import { useEpilogueStyle } from "../hooks/useEpilogueStyle";
 import epilogueStorage from "../Storage";
 import { deleteLatestBooksCache, refreshAllBookshelfCachesInBackground } from "../BookshelfCache";
+import { fetchWithMicroBlogSession } from "../MicroBlogSession";
 
 export function EditBookInfoScreen({ route, navigation }) {
 	const styles = useEpilogueStyle();
@@ -75,7 +76,7 @@ export function EditBookInfoScreen({ route, navigation }) {
 				}
 			};
 
-			fetch("https://micro.blog/books", options).then(response => {
+			fetchWithMicroBlogSession("https://micro.blog/books", options).then(response => {
 				if (!response.ok) {
 					throw new Error("Could not update book.");
 				}

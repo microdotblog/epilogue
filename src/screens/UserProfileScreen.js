@@ -6,6 +6,7 @@ import epilogueStorage from "../Storage";
 import { ProfileTimeline } from "../ProfileTimeline";
 import { useEpilogueStyle } from "../hooks/useEpilogueStyle";
 import { webURL } from "../utils/postPreviewHTML";
+import { fetchWithMicroBlogSession } from "../MicroBlogSession";
 
 // Profile bios can contain HTML. Display the text and preserve line breaks.
 function bioText(html) {
@@ -37,7 +38,7 @@ export function UserProfileScreen({ navigation, route }) {
 			try {
 				const token = await epilogueStorage.get(keys.authToken);
 				if (controller.signal.aborted) return;
-				const response = await fetch(`https://micro.blog/posts/${encodeURIComponent(username)}?count=0`, {
+				const response = await fetchWithMicroBlogSession(`https://micro.blog/posts/${encodeURIComponent(username)}?count=0`, {
 					signal: controller.signal,
 					headers: token ? { Authorization: `Bearer ${token}` } : {}
 				});
@@ -49,7 +50,7 @@ export function UserProfileScreen({ navigation, route }) {
 					name: data.author?.name?.trim(),
 					avatar: webURL(data.author?.avatar),
 					bio: bioText(info?.bio),
-					timelineToken: token,
+					showTimeline: Boolean(token),
 					following: info?.is_following,
 					canFollow: Boolean(token) && info?.is_you === false && typeof info.is_following === "boolean"
 				});
@@ -71,7 +72,7 @@ export function UserProfileScreen({ navigation, route }) {
 				const token = await epilogueStorage.get(keys.authToken);
 				if (!token) throw new Error("Sign-in required");
 				const action = profile.following ? "unfollow" : "follow";
-				const response = await fetch(`https://micro.blog/users/${action}?username=${encodeURIComponent(username)}`, {
+				const response = await fetchWithMicroBlogSession(`https://micro.blog/users/${action}?username=${encodeURIComponent(username)}`, {
 					method: "POST",
 					headers: { Authorization: `Bearer ${token}` }
 				});
@@ -108,7 +109,7 @@ export function UserProfileScreen({ navigation, route }) {
 				)}
 				{profile?.bio ? <Text style={[layout.bio, { color }]}>{profile.bio}</Text> : null}
 			</View>
-			{profile?.timelineToken && <ProfileTimeline username={username} token={profile.timelineToken} dark={dark} />}
+			{profile?.showTimeline && <ProfileTimeline username={username} dark={dark} />}
 		</ScrollView>
 	);
 }

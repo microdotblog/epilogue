@@ -13,6 +13,7 @@ import { Note } from "../models/Note";
 import CryptoUtils from '../utils/crypto';
 import { refreshAllBookshelfCachesInBackground } from "../BookshelfCache";
 import { cacheBookBackgroundImage, cachedBookBackgroundImageURL, cleanupBookBackgroundImageCache } from "../BookBackgroundCache";
+import { fetchWithMicroBlogSession } from "../MicroBlogSession";
 
 const BOOK_DETAILS_COVER_MAX_WIDTH = 200;
 const BOOK_DETAILS_COVER_MAX_HEIGHT = 200;
@@ -214,7 +215,7 @@ export function BookDetailsScreen({ route, navigation, post = route.params?.post
 				}
 			};
 
-			fetch(url, options)
+			fetchWithMicroBlogSession(url, options)
 				.then(response => response.json())
 				.then(async json => {
 					epilogueStorage.get(keys.notesKey).then(async secret_key => {
@@ -275,7 +276,7 @@ export function BookDetailsScreen({ route, navigation, post = route.params?.post
 			}
 			const token = await epilogueStorage.get(keys.authToken);
 			const url = is_search ? "https://micro.blog/books" : "https://micro.blog/books/bookshelves/" + bookshelf_id + "/assign";
-			const response = await fetch(url, {
+			const response = await fetchWithMicroBlogSession(url, {
 				method: "POST",
 				body: form,
 				headers: { Authorization: "Bearer " + token }

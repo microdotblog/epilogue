@@ -1,6 +1,7 @@
 import { DeviceEventEmitter } from "react-native";
 import { keys } from "./Constants";
 import epilogueStorage from "./Storage";
+import { fetchWithMicroBlogSession } from "./MicroBlogSession";
 
 const endpoint = "https://micro.blog/movies/watchlist";
 const tmdbBase = "https://www.themoviedb.org";
@@ -46,7 +47,7 @@ export function findMovieInWatchlist(movie, items) {
 async function watchlistRequest(options, path = "") {
 	const token = await epilogueStorage.get(keys.authToken);
 	if (!token) throw new Error("Sign in to use Watchlist.");
-	const response = await fetch(endpoint + path, {
+	const response = await fetchWithMicroBlogSession(endpoint + path, {
 		...options,
 		headers: {
 			Authorization: "Bearer " + token,

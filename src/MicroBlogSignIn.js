@@ -1,4 +1,6 @@
 import * as Crypto from "expo-crypto";
+import { keys } from "./Constants";
+import storage from "./Storage";
 
 const issuer = "https://micro.blog";
 const clientID = "https://epilogue.micro.blog/client.json";
@@ -40,13 +42,24 @@ export function microBlogSignInCallback(url) {
 	return { state: params.get("state"), code: params.get("code"), error: params.get("error") };
 }
 
-export async function verifyMicroBlogToken(token) {
+const invalidTokenMessage = "App token was not valid.";
+export class InvalidMicroBlogTokenError extends Error {
+	constructor() {
+		super(invalidTokenMessage);
+	}
+}
+
+export async function verifyMicroBlogToken(token, signal) {
 	const form = new FormData();
 	form.append("token", token);
-	const response = await fetch(issuer + "/account/verify", { method: "POST", body: form });
+	await storage.set(keys.lastMicroBlogTokenVerification, Date.now());
+	const response = await fetch(issuer + "/account/verify", { method: "POST", body: form, signal });
+	if (response.status === 401) throw new InvalidMicroBlogTokenError();
 	const account = await response.json();
-	if (!response.ok || account.error || !account.token || !account.username) {
-		throw new Error(account.error || "Micro.blog could not verify your account.");
+	if (response.ok && account?.error === invalidTokenMessage) throw new InvalidMicroBlogTokenError();
+	if (!response.ok || account?.error || typeof account?.token !== "string" || !account.token ||
+		typeof account.username !== "string" || !account.username) {
+		throw new Error(account?.error || "Micro.blog could not verify your account.");
 	}
 	return account;
 }

@@ -10,6 +10,7 @@ import { Icon } from "../Icon";
 import { useProfileHeader } from "../ProfileHeaderButton";
 import { findBookCalendarPage } from "../CalendarData";
 import { CalendarScreen } from "./CalendarScreen";
+import { fetchWithMicroBlogSession } from "../MicroBlogSession";
 
 export function GoalsScreen({ navigation }) {
 	const windowSize = useWindowDimensions();
@@ -117,7 +118,7 @@ export function GoalsScreen({ navigation }) {
 			while (true) {
 				const destination = blogID ? `&mp-destination=${encodeURIComponent(blogID)}` : "";
 				const url = `https://micro.blog/micropub?q=source&mp-channel=pages${destination}&limit=100&offset=${offset}`;
-				const response = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+				const response = await fetchWithMicroBlogSession(url, { headers: { Authorization: `Bearer ${token}` } });
 				if (!response.ok) throw new Error("Could not load standalone pages");
 				const data = await response.json();
 				if (!Array.isArray(data.items)) throw new Error("Invalid standalone pages response");
@@ -162,7 +163,7 @@ export function GoalsScreen({ navigation }) {
 				}
 			};
 			
-			return fetch("https://micro.blog/books/goals", options).then(response => response.json()).then(data => {
+			return fetchWithMicroBlogSession("https://micro.blog/books/goals", options).then(response => response.json()).then(data => {
 				var new_goals = [];
 				for (let item of data.items) {
 					var g = {
